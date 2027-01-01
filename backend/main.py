@@ -29,6 +29,7 @@ from .clock import Clock, iso
 from .config import BIND_HOST, CONSENT_TTL_SECONDS, SESSION_TTL_SECONDS, Settings
 from .crypto import Crypto, load_or_create_data_key
 from .db import Database
+from .devices import guides as device_security
 from .domains import report as domain_report
 from .domains import service as domains
 from .domains.verify import dns_resolver
@@ -1322,6 +1323,23 @@ def create_app(
                 "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
             },
         )
+
+    # ---- Secure your devices (Addition E-lite) -------------------------------------------
+    # Guidance and links to each platform's own pages only. VanishTrace never sees, asks for
+    # or stores device names, locations or account data; only ticked step ids are kept.
+
+    @app.get("/api/devices/guide")
+    def devices_guide(user=Depends(require_user), c: sqlite3.Connection = Depends(conn)):
+        done = guides.done_steps(c, user["id"], device_security.CHECKLIST)
+        return {"platforms": device_security.catalogue(done)}
+
+    @app.post("/api/devices/checklist")
+    def devices_checklist(body: StepIn, user=Depends(require_user)):
+        if body.step not in device_security.STEP_IDS:
+            raise HTTPException(422, "Unknown step.")
+        with database.transaction() as c:
+            guides.set_step(c, clock, user, device_security.CHECKLIST, body.step, body.done)
+        return {"step": body.step, "done": body.done}
 
     dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
     if dist.is_dir():

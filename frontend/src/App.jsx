@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api.js";
 import Assistant from "./Assistant.jsx";
+import Devices from "./Devices.jsx";
 import Domains from "./Domains.jsx";
 import Erase from "./Erase.jsx";
 import Findings from "./Findings.jsx";
@@ -422,6 +423,7 @@ export default function App() {
                 ["report", "Report"],
                 ["assistant", "Assistant"],
                 ["domains", "Domains"],
+                ["devices", "Devices"],
                 ["consent", "Consent"],
                 ["audit", "Audit log"],
               ].map(([id, label]) => (
@@ -452,6 +454,7 @@ export default function App() {
             {tab === "report" && <Report setNotice={setNotice} />}
             {tab === "assistant" && <Assistant setTab={setTab} setNotice={setNotice} />}
             {tab === "domains" && <Domains setNotice={setNotice} />}
+            {tab === "devices" && <Devices setNotice={setNotice} />}
             {tab === "audit" && <AuditLog audit={audit} />}
           </>
         )}

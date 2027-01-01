@@ -67,6 +67,8 @@ export const api = {
   assistantStatus: () => call("GET", "/api/assistant/status"),
   assistantChat: (message, history, style, use_cloud = false) =>
     call("POST", "/api/assistant/chat", { message, history, style, use_cloud }),
+  devicesGuide: () => call("GET", "/api/devices/guide"),
+  deviceStep: (step, done) => call("POST", "/api/devices/checklist", { step, done }),
   domains: () => call("GET", "/api/domains"),
   addDomain: (name) => call("POST", "/api/domains", { name }),
   verifyDomain: (id) => call("POST", `/api/domains/${id}/verify`),

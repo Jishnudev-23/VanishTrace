@@ -4,7 +4,7 @@
 Local-first digital footprint finder and eraser. Plan: VANISHTRACE_PLAN.md.
 
 ## Current phase
-Addition D: Domain Recon, finished; waits for the user's OK. Next: E-lite (guided device security, no location, no device data stored). Plan: VANISHTRACE_PLAN_V2.md. Update this line at the start of each phase.
+Plan V2 finished: Additions D (pushed e691e9a) and E-lite done; E-lite waits for the user's OK. Plan: VANISHTRACE_PLAN_V2.md. Update this line at the start of each phase.
 
 ## Non-negotiable rules
 - Build one phase at a time. Run the tests, show the result, then wait for the user's OK.
@@ -62,7 +62,8 @@ Addition D: Domain Recon, finished; waits for the user's OK. Next: E-lite (guide
 - Domain Recon: TXT at _vanishtrace.<domain>, re-checked before every scan; reserved test
   domains get mock data only. Mask personal names/addresses BEFORE storing. Tests use FakeDNS.
 - Addition E as written is not buildable (no official device/location APIs; conflicts with
-  rule 4). User chose E-lite: guidance and links to each platform's own pages only.
+  rule 4). User chose E-lite: guidance and links to each platform's own pages only; store only
+  ticked step ids; never add a route that takes or returns device data.
 - No broker opt-out URLs are shipped (they go stale); users add their own, search link offered.
 - Python edits of files with non-ASCII text: always read/write with encoding="utf-8"
   (this PC's default is cp1252).

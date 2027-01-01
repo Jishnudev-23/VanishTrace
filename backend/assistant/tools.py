@@ -255,6 +255,13 @@ def get_guide(ctx: ToolContext, topic: str) -> dict:
             "broker opt-outs, deleting chosen files and folders, device wipe "
             "guides and deleting VanishTrace's own data.",
         }
+    if topic == "lost_device":
+        from ..devices import guides as device_security
+
+        return {
+            "note": "Use each platform's own page; VanishTrace never locates devices.",
+            "platforms": device_security.catalogue({}),
+        }
     if topic.startswith("device:"):
         gid = topic.split(":", 1)[1]
         g = next((x for x in device_guides.GUIDES if x["id"] == gid), None)
@@ -264,7 +271,8 @@ def get_guide(ctx: ToolContext, topic: str) -> dict:
             )
         return {"before": device_guides.BEFORE_ANY_WIPE, **g}
     raise ToolError(
-        "Unknown topic. Use account_deletion, google, security, erase_modes or device:<id>."
+        "Unknown topic. Use account_deletion, google, security, lost_device, erase_modes or "
+        "device:<id>."
     )
 
 
@@ -431,7 +439,7 @@ TOOLS: dict[str, Tool] = {
     ),
     "get_guide": Tool(
         get_guide,
-        "Step-by-step help: account_deletion, google, security, "
+        "Step-by-step help: account_deletion, google, security, lost_device, "
         "erase_modes, or device:<drive_ssd|drive_hdd|android|iphone|cloud|tv|"
         "router|watch|speaker|usb>.",
         {"topic": {"type": "string"}},
