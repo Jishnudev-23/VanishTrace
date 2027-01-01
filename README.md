@@ -1,7 +1,7 @@
 # VanishTrace
 
 A local-first tool that finds a person's digital footprint, helps erase it, and checks what is
-left. See `VANISHTRACE_PLAN.md` for the full plan. **Status: Phase 3 (risk score and identity graph) finished.**
+left. See `VANISHTRACE_PLAN.md` for the full plan. **Status: Phase 4 (Vanish Erase) finished.**
 
 The app listens on 127.0.0.1 only. It never claims "zero trace", and a finding cannot be marked
 erased unless a verified action backs it.
@@ -62,6 +62,37 @@ medium at 30. Open a finding's details to see every point and its reason. Mock f
 score but are labelled and left out of the summary. The identity graph shows which sites,
 usernames and names the findings share.
 
+## Vanish Erase (Phase 4)
+
+The Erase tab, for your own device and accounts only:
+
+- **Clean this PC**: Chrome and Edge history, cookies and cache; Firefox cookies, saved form
+  entries and cache; temp files older than 24 hours. Bookmarks, saved passwords and settings
+  are never touched. Firefox keeps history and bookmarks in one file, so for Firefox history
+  the app shows the steps to clear it inside Firefox.
+- **Remove file metadata**: author, camera, serial number and GPS. JPEG and PNG are cleaned
+  without re-compressing. Each file is read again afterwards to check.
+- **Delete accounts**: a checklist per account. All steps ticked means "pending", not
+  "erased": only a later re-scan can show an account is gone.
+- **Google guides** (Results about you, Refresh outdated content) and a **security checklist**.
+
+Every action is preview -> dry run (the default) -> real run, which needs a backup choice and
+the typed confirmation phrase, within 15 minutes of the preview. Links and junctions are
+never followed. Deleted files may still be recoverable with forensic tools.
+
+### Try it safely on a test computer
+
+```powershell
+.venv\Scripts\python -m tools.make_test_computer C:\vt-test-computer
+```
+
+```powershell
+$env:VT_DEV_MODE = "1"; $env:VT_TEST_COMPUTER = "C:\vt-test-computer"; .venv\Scripts\python -m backend
+```
+
+`VT_TEST_COMPUTER` points Vanish Erase at the generated folder instead of your real browser
+profiles, and works only together with `VT_DEV_MODE=1`.
+
 ## Settings
 
 | Variable | Meaning | Default |
@@ -73,6 +104,7 @@ usernames and names the findings share.
 | `VT_SMTP_HOST`, `VT_SMTP_PORT`, `VT_SMTP_USER`, `VT_SMTP_FROM` | SMTP with STARTTLS | port 587 |
 | `VT_SMTP_PASSWORD` | SMTP password (or OS keyring) | keyring |
 | `VT_HIBP_API_KEY` | Have I Been Pwned key (or OS keyring) | mock data |
+| `VT_TEST_COMPUTER` | Dev only: run Vanish Erase against a generated test computer | off |
 | `VT_GITHUB_TOKEN` | GitHub token, read-only public access is enough (or OS keyring) | none |
 
 ## Checks
@@ -98,8 +130,10 @@ backend/
   crypto.py  encryption of findings, keyed hashes of codes and tokens
   mailer.py  SMTP / dev outbox
   main.py    FastAPI app
-  erase/ verify/ assistant/   later phases
+  erase/     basic.py (preview/run), browsers.py, local_fs.py, metadata_strip.py, guides.py
+  verify/ assistant/   later phases
 frontend/    React (Vite) dashboard
+tools/       make_test_computer.py
 tests/
 docs/reviews/phase-N.md
 ```

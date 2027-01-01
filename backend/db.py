@@ -167,6 +167,40 @@ MIGRATIONS: list[str] = [
     ALTER TABLE finding ADD COLUMN risk_factors_enc BLOB;
     ALTER TABLE finding ADD COLUMN scored_at TEXT;
     """,
+    # 3: Phase 4 (Vanish Erase)
+    """
+    CREATE TABLE IF NOT EXISTS erase_job (
+        id              INTEGER PRIMARY KEY,
+        subject_id      INTEGER NOT NULL REFERENCES subject(id),
+        kind            TEXT NOT NULL CHECK (kind IN ('local', 'metadata')),
+        plan_enc        BLOB NOT NULL,      -- paths are personal data: encrypted
+        summary_json    TEXT NOT NULL,      -- counts and sizes only, no paths
+        confirm_phrase  TEXT NOT NULL,
+        status          TEXT NOT NULL DEFAULT 'previewed'
+                        CHECK (status IN ('previewed', 'done', 'partial', 'failed', 'expired')),
+        created_at      TEXT NOT NULL,
+        run_at          TEXT,
+        backup          TEXT CHECK (backup IS NULL OR backup IN ('copy', 'skip')),
+        result_json     TEXT,               -- counts only
+        result_enc      BLOB                -- per-path details: encrypted
+    );
+    CREATE TABLE IF NOT EXISTS erase_run (
+        id           INTEGER PRIMARY KEY,
+        job_id       INTEGER NOT NULL REFERENCES erase_job(id),
+        dry_run      INTEGER NOT NULL,
+        started_at   TEXT NOT NULL,
+        summary_json TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS checklist_item (
+        id          INTEGER PRIMARY KEY,
+        subject_id  INTEGER NOT NULL REFERENCES subject(id),
+        list        TEXT NOT NULL,
+        finding_id  INTEGER NOT NULL DEFAULT 0,   -- 0 = not tied to a finding
+        step        TEXT NOT NULL,
+        done_at     TEXT NOT NULL,
+        UNIQUE (subject_id, list, finding_id, step)
+    );
+    """,
 ]
 
 

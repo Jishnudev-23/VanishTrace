@@ -40,4 +40,15 @@ export const api = {
   scan: (id) => call("GET", `/api/scans/${id}`),
   confirmFinding: (id, decision) => call("POST", `/api/findings/${id}/confirmation`, { decision }),
   audit: () => call("GET", "/api/audit"),
+  eraseLocal: () => call("GET", "/api/erase/local"),
+  previewLocal: (selections, temp) =>
+    call("POST", "/api/erase/local/preview", { selections, temp }),
+  previewMetadata: (finding_ids, file_paths) =>
+    call("POST", "/api/erase/metadata/preview", { finding_ids, file_paths }),
+  runErase: (id, body) => call("POST", `/api/erase/jobs/${id}/run`, body),
+  eraseAccounts: () => call("GET", "/api/erase/accounts"),
+  accountStep: (id, step, done) =>
+    call("POST", `/api/erase/accounts/${id}/steps`, { step, done }),
+  guides: () => call("GET", "/api/guides"),
+  securityStep: (step, done) => call("POST", "/api/guides/security", { step, done }),
 };

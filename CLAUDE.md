@@ -4,7 +4,7 @@
 Local-first digital footprint finder and eraser. Plan: VANISHTRACE_PLAN.md.
 
 ## Current phase
-Phase 3: Risk score and identity graph, finished. Phase 4 waits for the user's OK. Update this line at the start of each phase.
+Phase 4: Vanish Erase (basic), finished. Phase 5 waits for the user's OK. Update this line at the start of each phase.
 
 ## Non-negotiable rules
 - Build one phase at a time. Run the tests, show the result, then wait for the user's OK.
@@ -33,11 +33,18 @@ Phase 3: Risk score and identity graph, finished. Phase 4 waits for the user's O
   factor. Scores are stored on the finding (risk, risk_level, risk_factors_enc) so reports read
   the same numbers. The graph is per scan; the scanned email is not a link.
 - site_domain keeps the subdomain on shared hosts (github.io, blogspot.com, ...).
+- Local deletion goes through backend/erase/local_fs.py only. Never use os.walk or
+  shutil.rmtree there: on Windows os.walk enters junctions (checked 2027-01-01).
+- Firefox places.sqlite (history + bookmarks) is never deleted; guided steps instead.
+- Manual erase testing uses VT_DEV_MODE=1 + VT_TEST_COMPUTER (tools/make_test_computer.py).
+  Never run a real erase against this PC's real profiles.
+- Account checklist completion sets 'pending', never 'erased'.
 
 ## Commands
 - Tests: `.venv/Scripts/python -m pytest -q`
 - Style: `.venv/Scripts/python -m ruff check .` and `.venv/Scripts/python -m ruff format --check .`
 - Server: `.venv/Scripts/python -m backend`
+- Test computer: `.venv/Scripts/python -m tools.make_test_computer <folder>`
 - Optional username search: `.venv/Scripts/python -m pip install -r requirements-maigret.txt`
 - Dashboard: `cd frontend && npm run build` (served by the server) or `npm run dev`
 

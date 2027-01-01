@@ -47,12 +47,34 @@ class FakeWeb:
         return httpx.Client(transport=httpx.MockTransport(self.handler))
 
 
+class FakeComputer:
+    """A generated test computer: browser profiles and a temp folder under tmp_path.
+    Tests never point erase code at real user folders."""
+
+    def __init__(self, root):
+        from backend.erase.browsers import LocalEnv
+
+        self.root = root
+        self.running: set[str] = set()
+        self.env = LocalEnv(
+            platform="win32",
+            local_appdata=root / "LocalAppData",
+            appdata=root / "AppData",
+            home=root / "home",
+            temp=root / "Temp",
+            processes=lambda: set(self.running),
+            now=lambda: 1_800_000_000.0,
+        )
+        self.env.temp.mkdir(parents=True)
+
+
 class Harness:
     def __init__(self, tmp_path, dev_mode=False, plugins=None):
+        self.computer = FakeComputer(tmp_path / "computer")
         self.clock = FrozenClock()
         self.mailer = MemoryMailer(is_dev=dev_mode)
         self.web = FakeWeb()
-        self.settings = Settings(data_dir=tmp_path, port=8765)
+        self.settings = Settings(data_dir=tmp_path / "vt-data", port=8765)
         self.crypto = Crypto(Fernet.generate_key())
         self.app = create_app(
             self.settings,
@@ -62,6 +84,7 @@ class Harness:
             plugins=plugins,
             http_factory=self.web.client,
             inline_scans=True,
+            local_env=self.computer.env,
         )
         self.client = TestClient(self.app, base_url="http://127.0.0.1:8765")
         self.db = self.app.state.db

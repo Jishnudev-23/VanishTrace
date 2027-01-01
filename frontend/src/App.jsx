@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api.js";
+import Erase from "./Erase.jsx";
 import Findings from "./Findings.jsx";
 
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString() : "—");
@@ -395,6 +396,7 @@ export default function App() {
               {[
                 ["scan", "Scan"],
                 ["findings", "Findings"],
+                ["erase", "Erase"],
                 ["consent", "Consent"],
                 ["audit", "Audit log"],
               ].map(([id, label]) => (
@@ -421,6 +423,7 @@ export default function App() {
                 setNotice={setNotice}
               />
             )}
+            {tab === "erase" && <Erase setNotice={setNotice} />}
             {tab === "audit" && <AuditLog audit={audit} />}
           </>
         )}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
@@ -22,6 +23,9 @@ from .clock import Clock, iso
 from .config import BIND_HOST, CONSENT_TTL_SECONDS, SESSION_TTL_SECONDS, Settings
 from .crypto import Crypto, load_or_create_data_key
 from .db import Database
+from .erase import basic as erase_basic
+from .erase import guides
+from .erase.browsers import LocalEnv, find_profiles, running_browsers
 from .mailer import Mailer, MailerUnavailable, build_mailer
 from .recon import guided
 from .recon.base import Plugin
@@ -60,6 +64,33 @@ class ScanIn(BaseModel):
     file_paths: list[str] = Field(default_factory=list, max_length=500)
 
 
+class LocalSelection(BaseModel):
+    profile: str = Field(max_length=200)
+    categories: list[str] = Field(default_factory=list, max_length=3)
+
+
+class LocalPreviewIn(BaseModel):
+    selections: list[LocalSelection] = Field(default_factory=list, max_length=50)
+    temp: bool = False
+
+
+class MetadataPreviewIn(BaseModel):
+    finding_ids: list[int] = Field(default_factory=list, max_length=500)
+    file_paths: list[str] = Field(default_factory=list, max_length=500)
+
+
+class RunIn(BaseModel):
+    dry_run: bool = True  # a run is a dry run unless the caller says otherwise
+    confirm_text: str = Field(default="", max_length=100)
+    backup: str | None = Field(default=None, pattern=r"^(copy|skip)$")
+    backup_acknowledged: bool = False
+
+
+class StepIn(BaseModel):
+    step: str = Field(max_length=40)
+    done: bool
+
+
 class ConfirmationIn(BaseModel):
     decision: str = Field(pattern=r"^(confirmed|rejected)$")
 
@@ -72,12 +103,16 @@ def create_app(
     plugins: list[Plugin] | None = None,
     http_factory: HttpFactory = default_http,
     inline_scans: bool = False,
+    local_env: LocalEnv | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     clock = clock or Clock()
     mailer = mailer or build_mailer(settings)
     crypto = crypto or Crypto(load_or_create_data_key())
     database = Database(settings.db_path)
+    local_env = local_env or LocalEnv.from_system()
+    local_env.protected.append(settings.data_dir)  # never plan VanishTrace's own data
+    backup_root = settings.data_dir / "backups"
     runner = ScanRunner(database, crypto, clock, plugins, http_factory, inline=inline_scans)
 
     app = FastAPI(title="VanishTrace", version="0.1.0")
@@ -479,6 +514,127 @@ def create_app(
         ok, bad_id = audit.verify_chain(c)
         return {"chain_ok": ok, "first_bad_id": bad_id, "entries": audit.entries(c)}
 
+    # ---- Vanish Erase (Phase 4) ----------------------------------------------------------
+
+    def erase_call(fn, *args):
+        try:
+            return fn(*args)
+        except erase_basic.EraseRefused as exc:
+            raise HTTPException(exc.status, exc.message) from exc
+
+    @app.get("/api/erase/local")
+    def local_status(user=Depends(require_user)):
+        return {
+            "profiles": [
+                {"label": p.label, "browser": p.browser, "name": p.name}
+                for p in find_profiles(local_env)
+            ],
+            "running": sorted(running_browsers(local_env)),
+            "temp_folder": str(local_env.temp),
+        }
+
+    @app.post("/api/erase/local/preview", status_code=201)
+    def local_preview(body: LocalPreviewIn, user=Depends(require_user)):
+        return erase_call(
+            erase_basic.preview_local,
+            database,
+            crypto,
+            clock,
+            local_env,
+            user,
+            [sel.model_dump() for sel in body.selections],
+            body.temp,
+        )
+
+    @app.post("/api/erase/metadata/preview", status_code=201)
+    def metadata_preview(body: MetadataPreviewIn, user=Depends(require_user)):
+        paths = [x.strip() for x in body.file_paths if x.strip()]
+        return erase_call(
+            erase_basic.preview_metadata, database, crypto, clock, user, body.finding_ids, paths
+        )
+
+    @app.get("/api/erase/jobs/{job_id}")
+    def erase_job(job_id: int, user=Depends(require_user)):
+        return erase_call(erase_basic.job_view, database, crypto, clock, user, job_id)
+
+    @app.post("/api/erase/jobs/{job_id}/run")
+    def erase_run(job_id: int, body: RunIn, user=Depends(require_user)):
+        req = erase_basic.RunRequest(
+            body.dry_run, body.confirm_text, body.backup, body.backup_acknowledged
+        )
+        return erase_call(
+            erase_basic.run, database, crypto, clock, local_env, user, job_id, req, backup_root
+        )
+
+    @app.get("/api/erase/accounts")
+    def erase_accounts(user=Depends(require_user), c: sqlite3.Connection = Depends(conn)):
+        rows = c.execute(
+            "SELECT f.* FROM finding f JOIN scan s ON s.id = f.scan_id"
+            " WHERE s.requested_by = ? AND s.mode = 'self' AND f.subject_id = ?"
+            " AND (f.type = 'account' OR (f.type = 'username_account'"
+            "      AND f.confirmation = 'confirmed'))"
+            " ORDER BY f.risk DESC, f.id",
+            (user["id"], user["id"]),
+        ).fetchall()
+        out, seen = [], set()
+        for r in rows:
+            value = crypto.decrypt(r["value_enc"])
+            if value in seen:
+                continue
+            seen.add(value)
+            detail = json.loads(crypto.decrypt(r["detail_enc"])) if r["detail_enc"] else {}
+            site = detail.get("site") or value.split(":", 1)[0]
+            out.append(
+                {
+                    "finding_id": r["id"],
+                    "site": site,
+                    "value": value,
+                    "status": r["status"],
+                    "risk": r["risk"],
+                    "risk_level": r["risk_level"],
+                    "is_mock": bool(r["is_mock"]),
+                    "steps_done": guides.done_steps(c, user["id"], "account", r["id"]),
+                    "search_url": guides.deletion_search_url(site),
+                }
+            )
+        return {
+            "steps": [{"id": a, "title": b, "help": h} for a, b, h in guides.ACCOUNT_STEPS],
+            "required": sorted(guides.REQUIRED_STEPS),
+            "accounts": out,
+        }
+
+    @app.post("/api/erase/accounts/{finding_id}/steps")
+    def account_step(finding_id: int, body: StepIn, user=Depends(require_user)):
+        if body.step not in {a for a, _, _ in guides.ACCOUNT_STEPS}:
+            raise HTTPException(422, "Unknown step.")
+        with database.transaction() as c:
+            row = erase_call(erase_basic._self_finding, c, user, finding_id)
+            if row["type"] not in guides.ACCOUNT_TYPES:
+                raise HTTPException(422, "Only account findings have a deletion checklist.")
+            guides.set_step(c, clock, user, "account", body.step, body.done, finding_id)
+            status = guides.sync_account_status(c, clock, user, finding_id)
+            done = guides.done_steps(c, user["id"], "account", finding_id)
+        return {"finding_id": finding_id, "status": status, "steps_done": done}
+
+    @app.get("/api/guides")
+    def get_guides(user=Depends(require_user), c: sqlite3.Connection = Depends(conn)):
+        done = guides.done_steps(c, user["id"], "security")
+        return {
+            "google": guides.GOOGLE_GUIDES,
+            "security": [
+                {"id": a, "title": b, "help": h, "done_at": done.get(a)}
+                for a, b, h in guides.SECURITY_CHECKLIST
+            ],
+        }
+
+    @app.post("/api/guides/security")
+    def security_step(body: StepIn, user=Depends(require_user)):
+        if body.step not in {a for a, _, _ in guides.SECURITY_CHECKLIST}:
+            raise HTTPException(422, "Unknown step.")
+        with database.transaction() as c:
+            guides.set_step(c, clock, user, "security", body.step, body.done)
+        return {"step": body.step, "done": body.done}
+
     dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
     if dist.is_dir():
         app.mount("/", StaticFiles(directory=dist, html=True), name="dashboard")
@@ -499,4 +655,21 @@ def run() -> None:
     import uvicorn
 
     settings = Settings()
-    uvicorn.run(create_app(settings), host=BIND_HOST, port=settings.port)
+    local_env = None
+    test_computer = os.environ.get("VT_TEST_COMPUTER")
+    if test_computer:
+        # Dev-only: point Vanish Erase at a generated test computer (tools/make_test_computer.py)
+        # instead of this PC's real browser profiles and temp folder.
+        if not settings.dev_mode:
+            raise SystemExit("VT_TEST_COMPUTER works only together with VT_DEV_MODE=1.")
+        root = Path(test_computer).resolve()
+        local_env = LocalEnv(
+            platform="win32",
+            local_appdata=root / "LocalAppData",
+            appdata=root / "AppData",
+            home=root / "home",
+            temp=root / "Temp",
+            processes=set,  # the real browsers on this PC are irrelevant to the test computer
+        )
+        print(f"Vanish Erase is using the TEST computer at {root}")  # noqa: T201
+    uvicorn.run(create_app(settings, local_env=local_env), host=BIND_HOST, port=settings.port)
