@@ -4,7 +4,7 @@
 Local-first digital footprint finder and eraser. Plan: VANISHTRACE_PLAN.md.
 
 ## Current phase
-Phase 7: AI assistant, finished. Addition A waits for the user's OK. Update this line at the start of each phase.
+Addition A: assistant extensions, finished. Addition B waits for the user's OK. Update this line at the start of each phase.
 
 ## Non-negotiable rules
 - Build one phase at a time. Run the tests, show the result, then wait for the user's OK.
@@ -52,6 +52,10 @@ Phase 7: AI assistant, finished. Addition A waits for the user's OK. Update this
   checked for erasure claims (chat.guard_reply). Ollama URL must be loopback, and cloud
   models (':cloud', '-cloud', remote_host) are refused: they would run off this computer.
 - Ollama (auto-updates; 0.40.26 on 2027-01-01) with llama3.2:3b is installed on this PC (5.9 GB RAM: use 1.5b-3b models). Real-model test script lived in the scratchpad; answers take 20-60 s.
+- Addition A: cloud = Ollama Cloud (user left the choice open), opt-in per user with the
+  current notice acknowledged, and per chat; everything sent goes through
+  assistant/redact.RedactingLLM. start_scan may only re-run an existing scope or an active
+  consent's exact scope, never add identifiers; one per message.
 - No broker opt-out URLs are shipped (they go stale); users add their own, search link offered.
 - Python edits of files with non-ASCII text: always read/write with encoding="utf-8"
   (this PC's default is cp1252).

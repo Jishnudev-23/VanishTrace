@@ -253,6 +253,15 @@ MIGRATIONS: list[str] = [
         results_enc   BLOB NOT NULL
     );
     """,
+    # 6: Addition A (assistant: cloud opt-in)
+    """
+    CREATE TABLE IF NOT EXISTS assistant_setting (
+        subject_id      INTEGER PRIMARY KEY REFERENCES subject(id),
+        cloud_enabled   INTEGER NOT NULL DEFAULT 0,
+        notice_version  TEXT,              -- the notice text the user acknowledged
+        changed_at      TEXT NOT NULL
+    );
+    """,
 ]
 
 

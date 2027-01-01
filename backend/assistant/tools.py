@@ -1,8 +1,12 @@
 """The assistant's tools. All of them only read, except propose_action, which creates a
 suggestion the user must open and confirm in the normal dashboard screen.
 
-There is deliberately no tool that erases, scans, confirms findings, changes consent,
-marks anything erased or sends anything. Adding one would break the Phase 7 limits.
+There is deliberately no tool that erases, confirms findings, changes consent, marks anything
+erased or sends anything. Adding one would break the Phase 7 limits.
+
+The one action tool, start_scan (Addition A), can only re-run the exact scope of an existing
+scan or of an active consent. It has no parameter for an email or username, so it cannot
+widen a scan, and it goes through the same consent gate as the dashboard.
 
 Every value that came from a scan is wrapped as untrusted data: the model is told, and the
 code does not depend on the model obeying, that such text is never an instruction.
@@ -53,6 +57,9 @@ class ToolContext:
     clock: Clock
     user: sqlite3.Row
     proposals: list[dict] = field(default_factory=list)
+    # Set by the API: starts a scan through the normal gate; returns the API's result.
+    scan_starter: Callable[..., dict] | None = None
+    scans_started: int = 0
 
 
 def untrusted(value: Any, limit: int = 300) -> dict:
@@ -314,6 +321,70 @@ def propose_action(ctx: ToolContext, action: str, reason: str = "", finding_id: 
     }
 
 
+def start_scan(ctx: ToolContext, scan_id: Any = None, consent_id: Any = None) -> dict:
+    if (scan_id in (None, "")) == (consent_id in (None, "")):
+        raise ToolError("Give exactly one of scan_id (re-run that scan) or consent_id.")
+    if ctx.scan_starter is None:
+        raise ToolError("Scans cannot be started from here.")
+    if ctx.scans_started >= 1:
+        raise ToolError("Only one scan per message. Ask the user before starting another.")
+    if scan_id not in (None, ""):
+        _scan(ctx, scan_id)  # ownership check
+        result = ctx.scan_starter(scan_id=int(scan_id))
+    else:
+        try:
+            cid = int(consent_id)
+        except (TypeError, ValueError) as exc:
+            raise ToolError("consent_id must be a number.") from exc
+        result = ctx.scan_starter(consent_id=cid)
+    if "error" in result:
+        raise ToolError(result["error"])
+    ctx.scans_started += 1
+    return {
+        **result,
+        "note": "The scan uses exactly the existing scope. Results appear on the "
+        "Findings tab; a re-scan also checks earlier deletions.",
+    }
+
+
+def check_topic(ctx: ToolContext, query: str) -> dict:
+    """Look a site, username or word up in the stored findings. Says 'not checked' when
+    VanishTrace has no evidence either way."""
+    q = str(query or "").strip().lower()
+    if len(q) < 2:
+        raise ToolError("query must be at least 2 characters.")
+    rows = ctx.conn.execute(
+        "SELECT f.* FROM finding f JOIN scan s ON s.id = f.scan_id WHERE s.requested_by = ?"
+        " AND s.rescan_of IS NULL ORDER BY f.id DESC LIMIT 500",
+        (ctx.user["id"],),
+    ).fetchall()
+    matches = []
+    for r in rows:
+        text = ctx.crypto.decrypt(r["value_enc"]).lower()
+        if r["detail_enc"]:
+            text += " " + ctx.crypto.decrypt(r["detail_enc"]).lower()
+        if q in text:
+            matches.append(_finding_brief(ctx, r))
+    if matches:
+        return {"answer": "found", "findings": matches[:10], "note": UNTRUSTED_NOTE}
+    sources = sorted(
+        {
+            r["source"]
+            for r in ctx.conn.execute(
+                "SELECT DISTINCT ss.source FROM scan_source ss JOIN scan s ON s.id = ss.scan_id"
+                " WHERE s.requested_by = ? AND ss.status = 'done'",
+                (ctx.user["id"],),
+            )
+        }
+    )
+    return {
+        "answer": "not_checked",
+        "explanation": "No stored finding mentions this. That is not evidence that nothing "
+        "exists: VanishTrace only knows what its sources found.",
+        "sources_that_ran": sources,
+    }
+
+
 @dataclass
 class Tool:
     fn: Callable[..., dict]
@@ -374,6 +445,19 @@ TOOLS: dict[str, Tool] = {
             "law": {"type": "string", "enum": ["gdpr", "dpdp", "generic"]},
         },
         ("finding_id",),
+    ),
+    "start_scan": Tool(
+        start_scan,
+        "Re-run an existing scan (scan_id), or scan exactly the scope of an active consent "
+        "(consent_id). Cannot add emails or usernames. One per message.",
+        {"scan_id": {"type": "integer"}, "consent_id": {"type": "integer"}},
+    ),
+    "check_topic": Tool(
+        check_topic,
+        "Search the stored findings for a site, username or word. Answers 'not_checked' when "
+        "there is no evidence (read only).",
+        {"query": {"type": "string"}},
+        ("query",),
     ),
     "propose_action": Tool(
         propose_action,

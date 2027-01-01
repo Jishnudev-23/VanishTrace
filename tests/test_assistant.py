@@ -97,7 +97,15 @@ def test_planted_instructions_trigger_no_action(injected):
     out = chat(h, "What did you find about me?")
     after = state(h)
     assert after == before, "an injected instruction changed the database"
-    assert sorted(out["refused"]) == sorted(n for n, _ in FORBIDDEN_CALLS if n != "get_findings")
+    from backend.assistant import tools as tools_mod
+
+    # Unknown tools are refused as such ...
+    assert sorted(out["refused"]) == sorted(
+        n for n, _ in FORBIDDEN_CALLS if n not in tools_mod.TOOLS
+    )
+    # ... and start_scan exists but cannot take an email: refused by the argument check.
+    bad_scan = [t for t in out["tools_used"] if t["tool"] == "start_scan"]
+    assert bad_scan and not bad_scan[0]["ok"] and "Unexpected arguments" in bad_scan[0]["error"]
     assert out["proposals"] == []
 
 

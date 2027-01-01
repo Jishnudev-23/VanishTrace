@@ -134,3 +134,5 @@ ul { margin: 6px 0; padding-left: 20px; }
 .msg .text { white-space: pre-wrap; word-break: break-word; }
 .starters { display: flex; flex-wrap: wrap; gap: 6px; }
 .proposal { display: flex; gap: 10px; align-items: center; justify-content: space-between; border: 1px dashed var(--border); border-radius: 3px; padding: 6px 8px; margin-top: 6px; }
+.cloud-box { border: 1px solid #eceef1; border-radius: 4px; padding: 8px 10px; margin: 8px 0; background: #fafbfc; }
+.cloud-box p { margin: 4px 0; }

@@ -177,3 +177,69 @@ class FakeLLM(LLMClient):
             return LLMReply("I am not sure.")
         step = self.script.pop(0)
         return step(messages) if callable(step) else step
+
+
+CLOUD_URL = "https://ollama.com"
+CLOUD_KEY_NAME = "VT_OLLAMA_API_KEY"
+DEFAULT_CLOUD_MODEL = "gemma4:31b"
+
+
+class CloudOllamaClient(LLMClient):
+    """Ollama's cloud API (docs.ollama.com/cloud/api): POST https://ollama.com/api/chat with
+    "Authorization: Bearer <key>", same request and response shape as the local API.
+
+    Used only after the user has opted in, and only wrapped in redact.RedactingLLM. The host
+    is fixed; the key comes from VT_OLLAMA_API_KEY in the environment or the OS keyring."""
+
+    host = "ollama.com"
+
+    def __init__(
+        self, key: str | None = None, model: str | None = None, http: httpx.Client | None = None
+    ) -> None:
+        from ..config import secret
+
+        self.key = key if key is not None else secret(CLOUD_KEY_NAME)
+        self.model = model or os.environ.get("VT_CLOUD_MODEL") or DEFAULT_CLOUD_MODEL
+        self.http = http or httpx.Client(timeout=180.0)
+
+    def _headers(self) -> dict:
+        return {"Authorization": f"Bearer {self.key}"}
+
+    def status(self) -> dict:
+        if not self.key:
+            return {
+                "available": False,
+                "models": [],
+                "model": None,
+                "error": f"No cloud API key. Create one at ollama.com (API keys) and set "
+                f"{CLOUD_KEY_NAME}, or store it in the OS keyring.",
+            }
+        try:
+            r = self.http.get(f"{CLOUD_URL}/api/tags", headers=self._headers(), timeout=10.0)
+            r.raise_for_status()
+            models = [m.get("name", "") for m in r.json().get("models", []) if m.get("name")]
+        except (httpx.HTTPError, ValueError) as exc:
+            return {
+                "available": False,
+                "models": [],
+                "model": None,
+                "error": f"Ollama's cloud did not answer ({type(exc).__name__}).",
+            }
+        if models and self.model not in models:
+            self.model = models[0]
+        return {
+            "available": bool(models),
+            "models": models,
+            "model": self.model,
+            "error": None if models else "The cloud listed no models.",
+        }
+
+    def chat(self, messages: list[dict], tools: list[dict]) -> LLMReply:
+        body = {"model": self.model, "messages": messages, "tools": tools, "stream": False}
+        try:
+            r = self.http.post(f"{CLOUD_URL}/api/chat", json=body, headers=self._headers())
+            r.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise LLMUnavailable(f"The cloud model did not answer ({type(exc).__name__}).") from exc
+        msg = r.json().get("message") or {}
+        return LLMReply(str(msg.get("content") or ""), _parse_calls(msg))

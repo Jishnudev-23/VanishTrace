@@ -65,8 +65,10 @@ export const api = {
   selfDelete: (body) => call("POST", "/api/full/self-delete", body),
   rescan: (id) => call("POST", `/api/scans/${id}/rescan`),
   assistantStatus: () => call("GET", "/api/assistant/status"),
-  assistantChat: (message, history, style) =>
-    call("POST", "/api/assistant/chat", { message, history, style }),
+  assistantChat: (message, history, style, use_cloud = false) =>
+    call("POST", "/api/assistant/chat", { message, history, style, use_cloud }),
+  assistantCloud: (enabled, notice_version) =>
+    call("POST", "/api/assistant/cloud", { enabled, notice_version }),
   cases: () => call("GET", "/api/verify/cases"),
   report: (id) => call("GET", `/api/verify/report/${id}`),
   importForensic: async (text) => {

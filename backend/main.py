@@ -17,8 +17,10 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import audit
 from .assistant import chat as assistant_chat
+from .assistant import cloud_optin
+from .assistant import redact as redact_mod
 from .assistant import tools as assistant_tools
-from .assistant.llm import LLMClient, OllamaClient
+from .assistant.llm import CloudOllamaClient, LLMClient, OllamaClient
 from .auth import consent as consent_mod
 from .auth import otp, sessions
 from .auth.gate import ScanRejected, ScanRequest, authorize_scan
@@ -142,6 +144,12 @@ class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     history: list[dict] = Field(default_factory=list, max_length=40)
     style: str = Field(default="simple", pattern=r"^(simple|technical)$")
+    use_cloud: bool = False  # local unless the user chose the cloud for this chat
+
+
+class CloudSettingIn(BaseModel):
+    enabled: bool
+    notice_version: str | None = Field(default=None, max_length=40)
 
 
 class ConfirmationIn(BaseModel):
@@ -159,6 +167,7 @@ def create_app(
     local_env: LocalEnv | None = None,
     key_remover=None,
     llm: LLMClient | None = None,
+    cloud_llm: LLMClient | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     clock = clock or Clock()
@@ -178,6 +187,7 @@ def create_app(
             llm = OllamaClient()
         except ValueError as exc:  # e.g. VT_OLLAMA_URL pointing off this computer
             llm_error = str(exc)
+    cloud_llm = cloud_llm or CloudOllamaClient()
     local_env = local_env or LocalEnv.from_system()
     local_env.protected.append(settings.data_dir)  # never plan VanishTrace's own data
     backup_root = settings.data_dir / "backups"
@@ -483,27 +493,44 @@ def create_app(
             ),
         ).lastrowid
 
-    @app.post("/api/scans/{scan_id}/rescan", status_code=201)
-    def rescan(scan_id: int, user=Depends(require_user)):
-        """Run the same scope again (through the gate: a target needs a still-valid consent)
-        and compare with the original scan."""
+    def start_existing_scope(
+        user, scan_id: int | None = None, consent_id: int | None = None
+    ) -> dict:
+        """Start a scan of an EXISTING scope only: re-run a scan, or scan exactly an active
+        consent's scope. Used by the Re-scan button and by the assistant; nothing here can
+        add an email or username. Returns {"error": ...} when refused."""
         with database.transaction() as c:
-            row = owned_scan(c, scan_id, user)
-            root = owned_scan(c, row["rescan_of"], user) if row["rescan_of"] else row
-            if c.execute(
-                "SELECT 1 FROM scan WHERE rescan_of = ? AND status IN ('queued', 'running')",
-                (root["id"],),
-            ).fetchone():
-                raise HTTPException(409, "A re-scan of this scan is already running.")
-            scope = consent_mod.Scope.from_json(root["scope_json"])
-            inputs = json.loads(root["inputs_json"] or "{}")
-            req = ScanRequest(
-                root["mode"],
-                scope.email,
-                scope.usernames,
-                root["consent_id"],
-                bool(inputs.get("mbox_paths") or inputs.get("file_paths")),
-            )
+            if scan_id is not None:
+                row = c.execute(
+                    "SELECT * FROM scan WHERE id = ? AND requested_by = ?", (scan_id, user["id"])
+                ).fetchone()
+                if row is None:
+                    return {"error": "No such scan.", "status": 404}
+                root = row
+                if row["rescan_of"]:
+                    root = c.execute(
+                        "SELECT * FROM scan WHERE id = ?", (row["rescan_of"],)
+                    ).fetchone()
+                if c.execute(
+                    "SELECT 1 FROM scan WHERE rescan_of = ? AND status IN ('queued', 'running')",
+                    (root["id"],),
+                ).fetchone():
+                    return {"error": "A re-scan of this scan is already running.", "status": 409}
+                scope = consent_mod.Scope.from_json(root["scope_json"])
+                inputs = json.loads(root["inputs_json"] or "{}")
+                req = ScanRequest(
+                    root["mode"],
+                    scope.email,
+                    scope.usernames,
+                    root["consent_id"],
+                    bool(inputs.get("mbox_paths") or inputs.get("file_paths")),
+                )
+                rescan_of = root["id"]
+            else:
+                # Full scope of the consent: no email or usernames given, so the gate uses
+                # exactly what the target agreed to.
+                req = ScanRequest("target", None, (), consent_id)
+                inputs, rescan_of = {}, None
             try:
                 ok = authorize_scan(c, clock, user, req)
             except ScanRejected as rej:
@@ -513,27 +540,37 @@ def create_app(
                     user["email"],
                     "scan_rejected",
                     reason=rej.reason,
-                    mode=root["mode"],
-                    rescan_of=root["id"],
+                    mode=req.mode,
+                    rescan_of=rescan_of,
+                    consent_id=req.consent_id,
                 )
-                rejected = rej
-            else:
-                rejected = None
-                new_id = insert_scan(c, ok, user, inputs, rescan_of=root["id"])
-                audit.record(
-                    c,
-                    clock,
-                    user["email"],
-                    "rescan_authorized",
-                    scan_id=new_id,
-                    rescan_of=root["id"],
-                )
-        if rejected is not None:
-            return JSONResponse(
-                {"reason": rejected.reason, "detail": rejected.message}, status_code=403
+                return {"error": rej.message, "reason": rej.reason, "status": 403}
+            new_id = insert_scan(c, ok, user, inputs, rescan_of=rescan_of)
+            audit.record(
+                c,
+                clock,
+                user["email"],
+                "rescan_authorized" if rescan_of else "scan_authorized",
+                scan_id=new_id,
+                rescan_of=rescan_of,
+                consent_id=ok.consent_id,
             )
         runner.start(new_id)
-        return {"scan_id": new_id, "rescan_of": root["id"], "status": "queued"}
+        return {"scan_id": new_id, "rescan_of": rescan_of, "status": "queued"}
+
+    @app.post("/api/scans/{scan_id}/rescan", status_code=201)
+    def rescan(scan_id: int, user=Depends(require_user)):
+        """Run the same scope again (through the gate: a target needs a still-valid consent)
+        and compare with the original scan."""
+        result = start_existing_scope(user, scan_id=scan_id)
+        if "error" in result:
+            status = result.pop("status")
+            if status == 403:
+                return JSONResponse(
+                    {"reason": result["reason"], "detail": result["error"]}, status_code=403
+                )
+            raise HTTPException(status, result["error"])
+        return result
 
     def owned_scan(c: sqlite3.Connection, scan_id: int, user) -> sqlite3.Row:
         row = c.execute(
@@ -1013,28 +1050,67 @@ def create_app(
 
     # ---- AI assistant (Phase 7) ----------------------------------------------------------
 
+    def cloud_info(c: sqlite3.Connection, user) -> dict:
+        setting = cloud_optin.get(c, user)
+        configured = bool(getattr(cloud_llm, "key", True))
+        return {**setting, "configured": configured, "provider": "Ollama cloud (ollama.com)"}
+
     @app.get("/api/assistant/status")
-    def assistant_status(user=Depends(require_user)):
-        if llm is None:
-            return {
-                "available": False,
-                "models": [],
-                "model": None,
-                "error": llm_error,
-                "local_only": True,
-            }
-        return {**llm.status(), "local_only": True}
+    def assistant_status(user=Depends(require_user), c: sqlite3.Connection = Depends(conn)):
+        local = (
+            {"available": False, "models": [], "model": None, "error": llm_error}
+            if llm is None
+            else llm.status()
+        )
+        return {**local, "local_only": True, "cloud": cloud_info(c, user)}
+
+    @app.post("/api/assistant/cloud")
+    def assistant_cloud(body: CloudSettingIn, user=Depends(require_user)):
+        with database.transaction() as c:
+            try:
+                cloud_optin.set_enabled(c, clock, user, body.enabled, body.notice_version)
+            except PermissionError as exc:
+                raise HTTPException(400, str(exc)) from exc
+            return cloud_info(c, user)
 
     @app.post("/api/assistant/chat")
     def assistant(body: ChatIn, user=Depends(require_user)):
-        if llm is None:
-            raise HTTPException(503, llm_error or "No local model configured.")
-        status = llm.status()
-        if not status["available"]:
-            raise HTTPException(503, status["error"])
         with database.connect() as c:
-            ctx = assistant_tools.ToolContext(c, crypto, clock, user)
-            result = assistant_chat.run(llm, ctx, body.history, body.message, body.style)
+            if body.use_cloud:
+                if not cloud_optin.get(c, user)["enabled"]:
+                    raise HTTPException(
+                        403,
+                        "The cloud model is off. Switch it on first, after reading what is sent.",
+                    )
+                status = cloud_llm.status()
+                if not status["available"]:
+                    raise HTTPException(503, status["error"])
+                # Everything sent to the cloud goes through the redactor.
+                model = redact_mod.RedactingLLM(cloud_llm, redact_mod.for_user(c, crypto, user))
+            else:
+                if llm is None:
+                    raise HTTPException(503, llm_error or "No local model configured.")
+                status = llm.status()
+                if not status["available"]:
+                    raise HTTPException(503, status["error"])
+                model = llm
+            ctx = assistant_tools.ToolContext(
+                c,
+                crypto,
+                clock,
+                user,
+                scan_starter=lambda **kw: start_existing_scope(user, **kw),
+            )
+            result = assistant_chat.run(model, ctx, body.history, body.message, body.style)
+            if body.use_cloud:
+                audit.record(
+                    c,
+                    clock,
+                    user["email"],
+                    "assistant_cloud_used",
+                    model=status["model"],
+                    redacted=len(model.redactor.to_value),
+                )
         return {
             "reply": result.reply,
             "guard_note": result.guard_note,
@@ -1042,6 +1118,7 @@ def create_app(
             "tools_used": result.tool_log,
             "refused": result.refused,
             "model": status["model"],
+            "cloud": body.use_cloud,
         }
 
     dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"

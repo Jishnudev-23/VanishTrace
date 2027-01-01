@@ -1,7 +1,7 @@
 # VanishTrace
 
 A local-first tool that finds a person's digital footprint, helps erase it, and checks what is
-left. See `VANISHTRACE_PLAN.md` for the full plan. **Status: Phase 7 (AI assistant) finished.**
+left. See `VANISHTRACE_PLAN.md` for the full plan. **Status: Phases 1-7 and Addition A finished.**
 
 The app listens on 127.0.0.1 only. It never claims "zero trace", and a finding cannot be marked
 erased unless a verified action backs it.
@@ -129,6 +129,16 @@ your memory, for example:
 ollama pull llama3.2:3b
 ```
 
+### Optional cloud model (Addition A)
+
+Off by default. With an Ollama cloud API key (`VT_OLLAMA_API_KEY`, or the OS keyring) you can
+switch it on in the Assistant tab after reading exactly what is sent, then tick "Use the cloud
+model for this chat". Personal details (emails, usernames, names, finding values, links, file
+paths, phone numbers, IP addresses) are replaced with placeholders before anything leaves the
+PC, and restored only on your screen. The assistant can also re-run an existing scan or scan
+an active consent's exact scope when you ask, and says "no evidence either way" for things
+VanishTrace never checked.
+
 Ollama cloud models (names ending in `:cloud` or `-cloud`) are refused, because they run on
 Ollama's servers. Optional settings: `VT_OLLAMA_MODEL` (default `llama3.1`, otherwise the
 first installed local model)
@@ -159,6 +169,8 @@ profiles, and works only together with `VT_DEV_MODE=1`.
 | `VT_SMTP_HOST`, `VT_SMTP_PORT`, `VT_SMTP_USER`, `VT_SMTP_FROM` | SMTP with STARTTLS | port 587 |
 | `VT_SMTP_PASSWORD` | SMTP password (or OS keyring) | keyring |
 | `VT_HIBP_API_KEY` | Have I Been Pwned key (or OS keyring) | mock data |
+| `VT_OLLAMA_API_KEY` | Ollama cloud key for the opt-in cloud model (or OS keyring) | none |
+| `VT_CLOUD_MODEL` | Cloud model name | `gemma4:31b` |
 | `VT_TEST_COMPUTER` | Dev only: run Vanish Erase against a generated test computer | off |
 | `VT_GITHUB_TOKEN` | GitHub token, read-only public access is enough (or OS keyring) | none |
 
@@ -188,7 +200,7 @@ backend/
   erase/     basic.py (preview/run), browsers.py, local_fs.py, metadata_strip.py, guides.py,
              requests.py, brokers.py, files.py, device_guides.py, self_delete.py
   verify/    rescan.py (compare and verify), report.py
-  assistant/ llm.py (Ollama client), tools.py (read-only tools), chat.py (loop and checks)
+  assistant/ llm.py (local and cloud clients), tools.py, chat.py, redact.py, cloud_optin.py
 frontend/    React (Vite) dashboard
 tools/       make_test_computer.py, forensic/plant_markers.py, forensic/search_markers.py
 tests/

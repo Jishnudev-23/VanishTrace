@@ -70,7 +70,7 @@ class FakeComputer:
 
 
 class Harness:
-    def __init__(self, tmp_path, dev_mode=False, plugins=None, llm=None):
+    def __init__(self, tmp_path, dev_mode=False, plugins=None, llm=None, cloud_llm=None):
         self.computer = FakeComputer(tmp_path / "computer")
         self.clock = FrozenClock()
         self.mailer = MemoryMailer(is_dev=dev_mode)
@@ -87,6 +87,7 @@ class Harness:
             inline_scans=True,
             local_env=self.computer.env,
             llm=llm or FakeLLM([]),
+            cloud_llm=cloud_llm or FakeLLM([]),  # tests never reach the real cloud
         )
         self.client = TestClient(self.app, base_url="http://127.0.0.1:8765")
         self.db = self.app.state.db
