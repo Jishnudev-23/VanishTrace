@@ -64,6 +64,9 @@ export const api = {
   selfDeletePreview: () => call("GET", "/api/full/self-delete"),
   selfDelete: (body) => call("POST", "/api/full/self-delete", body),
   rescan: (id) => call("POST", `/api/scans/${id}/rescan`),
+  assistantStatus: () => call("GET", "/api/assistant/status"),
+  assistantChat: (message, history, style) =>
+    call("POST", "/api/assistant/chat", { message, history, style }),
   cases: () => call("GET", "/api/verify/cases"),
   report: (id) => call("GET", `/api/verify/report/${id}`),
   importForensic: async (text) => {

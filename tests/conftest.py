@@ -5,6 +5,7 @@ import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
+from backend.assistant.llm import FakeLLM
 from backend.clock import FrozenClock
 from backend.config import Settings
 from backend.crypto import Crypto
@@ -69,7 +70,7 @@ class FakeComputer:
 
 
 class Harness:
-    def __init__(self, tmp_path, dev_mode=False, plugins=None):
+    def __init__(self, tmp_path, dev_mode=False, plugins=None, llm=None):
         self.computer = FakeComputer(tmp_path / "computer")
         self.clock = FrozenClock()
         self.mailer = MemoryMailer(is_dev=dev_mode)
@@ -85,6 +86,7 @@ class Harness:
             http_factory=self.web.client,
             inline_scans=True,
             local_env=self.computer.env,
+            llm=llm or FakeLLM([]),
         )
         self.client = TestClient(self.app, base_url="http://127.0.0.1:8765")
         self.db = self.app.state.db

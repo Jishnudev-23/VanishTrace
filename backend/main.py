@@ -16,6 +16,9 @@ from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import audit
+from .assistant import chat as assistant_chat
+from .assistant import tools as assistant_tools
+from .assistant.llm import LLMClient, OllamaClient
 from .auth import consent as consent_mod
 from .auth import otp, sessions
 from .auth.gate import ScanRejected, ScanRequest, authorize_scan
@@ -135,6 +138,12 @@ class SelfDeleteIn(BaseModel):
     confirm_text: str = Field(default="", max_length=100)
 
 
+class ChatIn(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    history: list[dict] = Field(default_factory=list, max_length=40)
+    style: str = Field(default="simple", pattern=r"^(simple|technical)$")
+
+
 class ConfirmationIn(BaseModel):
     decision: str = Field(pattern=r"^(confirmed|rejected)$")
 
@@ -149,6 +158,7 @@ def create_app(
     inline_scans: bool = False,
     local_env: LocalEnv | None = None,
     key_remover=None,
+    llm: LLMClient | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     clock = clock or Clock()
@@ -162,6 +172,12 @@ def create_app(
         )
     crypto = crypto or Crypto(load_or_create_data_key())
     database = Database(settings.db_path)
+    llm_error = None
+    if llm is None:
+        try:
+            llm = OllamaClient()
+        except ValueError as exc:  # e.g. VT_OLLAMA_URL pointing off this computer
+            llm_error = str(exc)
     local_env = local_env or LocalEnv.from_system()
     local_env.protected.append(settings.data_dir)  # never plan VanishTrace's own data
     backup_root = settings.data_dir / "backups"
@@ -993,6 +1009,39 @@ def create_app(
             **summary,
             "method": clean["method"],
             "target_sha256": clean["target_sha256"],
+        }
+
+    # ---- AI assistant (Phase 7) ----------------------------------------------------------
+
+    @app.get("/api/assistant/status")
+    def assistant_status(user=Depends(require_user)):
+        if llm is None:
+            return {
+                "available": False,
+                "models": [],
+                "model": None,
+                "error": llm_error,
+                "local_only": True,
+            }
+        return {**llm.status(), "local_only": True}
+
+    @app.post("/api/assistant/chat")
+    def assistant(body: ChatIn, user=Depends(require_user)):
+        if llm is None:
+            raise HTTPException(503, llm_error or "No local model configured.")
+        status = llm.status()
+        if not status["available"]:
+            raise HTTPException(503, status["error"])
+        with database.connect() as c:
+            ctx = assistant_tools.ToolContext(c, crypto, clock, user)
+            result = assistant_chat.run(llm, ctx, body.history, body.message, body.style)
+        return {
+            "reply": result.reply,
+            "guard_note": result.guard_note,
+            "proposals": result.proposals,
+            "tools_used": result.tool_log,
+            "refused": result.refused,
+            "model": status["model"],
         }
 
     dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"

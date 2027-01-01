@@ -126,3 +126,11 @@ button.right { float: right; font-size: 13px; padding: 3px 10px; }
 .tag.pending, .tag.refused { color: var(--warn); border-color: #e6cf8f; background: #fff8e6; }
 .tag.cannot_remove { color: var(--bad); border-color: #e2b4b4; background: #fbefef; }
 ul { margin: 6px 0; padding-left: 20px; }
+.chat { border: 1px solid #eceef1; border-radius: 4px; padding: 10px; min-height: 240px; max-height: 60vh; overflow-y: auto; background: #fafbfc; margin: 8px 0; }
+.msg { margin: 8px 0; padding: 8px 10px; border-radius: 4px; max-width: 85%; }
+.msg.user { background: #e8edf5; margin-left: auto; }
+.msg.assistant { background: #fff; border: 1px solid #eceef1; }
+.msg.error { border-color: #e2b4b4; color: var(--bad); }
+.msg .text { white-space: pre-wrap; word-break: break-word; }
+.starters { display: flex; flex-wrap: wrap; gap: 6px; }
+.proposal { display: flex; gap: 10px; align-items: center; justify-content: space-between; border: 1px dashed var(--border); border-radius: 3px; padding: 6px 8px; margin-top: 6px; }

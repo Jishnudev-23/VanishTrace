@@ -4,7 +4,7 @@
 Local-first digital footprint finder and eraser. Plan: VANISHTRACE_PLAN.md.
 
 ## Current phase
-Phase 6: Verification, finished. Phase 7 waits for the user's OK. Update this line at the start of each phase.
+Phase 7: AI assistant, finished. Addition A waits for the user's OK. Update this line at the start of each phase.
 
 ## Non-negotiable rules
 - Build one phase at a time. Run the tests, show the result, then wait for the user's OK.
@@ -46,6 +46,12 @@ Phase 6: Verification, finished. Phase 7 waits for the user's OK. Update this li
   source ran cleanly with real data and did not find it. Mailbox accounts: not checkable.
   Breaches: permanent. Mock: never verified. Erased + found again -> 'found' + returned_at.
 - The real forensic VM run is a manual step for the user (docs/forensic-test.md).
+- Assistant (backend/assistant): only the tools in tools.TOOLS exist; all read, except
+  propose_action, which executes nothing. Never add a tool that erases, scans, confirms,
+  changes consent or sends. Browser history may only hold user/assistant text. Replies are
+  checked for erasure claims (chat.guard_reply). Ollama URL must be loopback, and cloud
+  models (':cloud', '-cloud', remote_host) are refused: they would run off this computer.
+- Ollama (auto-updates; 0.40.26 on 2027-01-01) with llama3.2:3b is installed on this PC (5.9 GB RAM: use 1.5b-3b models). Real-model test script lived in the scratchpad; answers take 20-60 s.
 - No broker opt-out URLs are shipped (they go stale); users add their own, search link offered.
 - Python edits of files with non-ASCII text: always read/write with encoding="utf-8"
   (this PC's default is cp1252).

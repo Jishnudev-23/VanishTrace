@@ -1,7 +1,7 @@
 # VanishTrace
 
 A local-first tool that finds a person's digital footprint, helps erase it, and checks what is
-left. See `VANISHTRACE_PLAN.md` for the full plan. **Status: Phase 6 (Verification) finished.**
+left. See `VANISHTRACE_PLAN.md` for the full plan. **Status: Phase 7 (AI assistant) finished.**
 
 The app listens on 127.0.0.1 only. It never claims "zero trace", and a finding cannot be marked
 erased unless a verified action backs it.
@@ -110,6 +110,31 @@ Erase tab, "Full Erase": everything in Vanish Erase, plus:
 - **Forensic test** on a VM: `tools/forensic/plant_markers.py` and
   `tools/forensic/search_markers.py`, with Autopsy. See `docs/forensic-test.md`.
 
+## AI assistant (Phase 7)
+
+The Assistant tab is a chat helper running on a **local** model through Ollama, so findings
+stay on this computer. It explains findings and scores, suggests what to remove first and
+whether to use Vanish Erase or Full Erase, drafts erasure letters, and gives step-by-step
+help for account deletion and device resets.
+
+It can only read and propose: suggestions open the normal screen, where you preview and
+confirm. It has no tool to erase, scan, change consent, confirm matches or send anything.
+Scanned text reaches it marked as untrusted data, and replies that claim something was
+erased get a correction with the real, verified count.
+
+Setup: install Ollama from ollama.com (no account needed), then pull a model that fits
+your memory, for example:
+
+```powershell
+ollama pull llama3.2:3b
+```
+
+Ollama cloud models (names ending in `:cloud` or `-cloud`) are refused, because they run on
+Ollama's servers. Optional settings: `VT_OLLAMA_MODEL` (default `llama3.1`, otherwise the
+first installed local model)
+and `VT_OLLAMA_URL` (default `http://127.0.0.1:11434`; only addresses on this computer are
+accepted).
+
 ### Try it safely on a test computer
 
 ```powershell
@@ -163,7 +188,7 @@ backend/
   erase/     basic.py (preview/run), browsers.py, local_fs.py, metadata_strip.py, guides.py,
              requests.py, brokers.py, files.py, device_guides.py, self_delete.py
   verify/    rescan.py (compare and verify), report.py
-  assistant/ later phase
+  assistant/ llm.py (Ollama client), tools.py (read-only tools), chat.py (loop and checks)
 frontend/    React (Vite) dashboard
 tools/       make_test_computer.py, forensic/plant_markers.py, forensic/search_markers.py
 tests/
