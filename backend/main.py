@@ -29,6 +29,9 @@ from .clock import Clock, iso
 from .config import BIND_HOST, CONSENT_TTL_SECONDS, SESSION_TTL_SECONDS, Settings
 from .crypto import Crypto, load_or_create_data_key
 from .db import Database
+from .domains import report as domain_report
+from .domains import service as domains
+from .domains.verify import dns_resolver
 from .erase import basic as erase_basic
 from .erase import brokers, device_guides, guides, self_delete
 from .erase import requests as erasure_requests
@@ -165,6 +168,14 @@ class ShareIn(BaseModel):
     confirm: bool = False
 
 
+class DomainIn(BaseModel):
+    name: str = Field(min_length=3, max_length=253)
+
+
+class DomainScanIn(BaseModel):
+    urls: list[str] = Field(default_factory=list, max_length=20)
+
+
 class ConfirmationIn(BaseModel):
     decision: str = Field(pattern=r"^(confirmed|rejected)$")
 
@@ -181,6 +192,7 @@ def create_app(
     key_remover=None,
     llm: LLMClient | None = None,
     cloud_llm: LLMClient | None = None,
+    resolver=None,
 ) -> FastAPI:
     settings = settings or Settings()
     clock = clock or Clock()
@@ -201,6 +213,7 @@ def create_app(
         except ValueError as exc:  # e.g. VT_OLLAMA_URL pointing off this computer
             llm_error = str(exc)
     cloud_llm = cloud_llm or CloudOllamaClient()
+    resolver = resolver or dns_resolver()
     local_env = local_env or LocalEnv.from_system()
     local_env.protected.append(settings.data_dir)  # never plan VanishTrace's own data
     backup_root = settings.data_dir / "backups"
@@ -1206,6 +1219,109 @@ def create_app(
         with database.transaction() as c:
             report_call(reports.delete, c, clock, user, report_id)
         return {"deleted": report_id}
+
+    # ---- Domain Recon (Addition D) -------------------------------------------------------
+
+    from .config import secret as _secret
+
+    domain_runner = domains.DomainRunner(
+        database,
+        crypto,
+        clock,
+        resolver,
+        http_factory,
+        lambda: _secret("VT_GITHUB_TOKEN"),
+        inline=inline_scans,
+    )
+
+    def domain_call(fn, *args):
+        try:
+            return fn(*args)
+        except domains.DomainRefused as exc:
+            if exc.status in (401, 403):
+                return JSONResponse(
+                    {"reason": exc.reason, "detail": exc.message}, status_code=exc.status
+                )
+            raise HTTPException(exc.status, exc.message) from exc
+
+    @app.get("/api/domains")
+    def list_domains(user=Depends(require_user), c: sqlite3.Connection = Depends(conn)):
+        rows = c.execute(
+            "SELECT * FROM domain WHERE subject_id = ? ORDER BY id", (user["id"],)
+        ).fetchall()
+        out = []
+        for r in rows:
+            scans = c.execute(
+                "SELECT id, status, created_at FROM domain_scan WHERE domain_id = ?"
+                " ORDER BY id DESC",
+                (r["id"],),
+            ).fetchall()
+            out.append({**domains.describe_domain(r), "scans": [dict(x) for x in scans]})
+        return out
+
+    @app.post("/api/domains", status_code=201)
+    def add_domain(body: DomainIn, user=Depends(require_user)):
+        with database.transaction() as c:
+            return domain_call(domains.add_domain, c, clock, user, body.name)
+
+    @app.post("/api/domains/{domain_id}/verify")
+    def verify_domain(domain_id: int, user=Depends(require_user)):
+        with database.transaction() as c:
+            return domain_call(domains.verify_domain, c, clock, user, domain_id, resolver)
+
+    @app.post("/api/domains/{domain_id}/scans", status_code=201)
+    def scan_domain(domain_id: int, body: DomainScanIn, user=Depends(current_user)):
+        try:
+            scan_id = domain_runner.start(
+                user, domain_id, [u.strip() for u in body.urls if u.strip()]
+            )
+        except domains.DomainRefused as exc:
+            with database.transaction() as c:
+                audit.record(
+                    c,
+                    clock,
+                    user["email"] if user else "anonymous",
+                    "domain_scan_rejected",
+                    domain_id=domain_id,
+                    reason=exc.reason,
+                )
+            return JSONResponse(
+                {"reason": exc.reason, "detail": exc.message}, status_code=exc.status
+            )
+        return {"scan_id": scan_id, "status": "queued"}
+
+    @app.get("/api/domains/scans/{scan_id}")
+    def domain_scan(
+        scan_id: int, user=Depends(require_user), c: sqlite3.Connection = Depends(conn)
+    ):
+        return domain_call(domains.scan_view, c, crypto, user, scan_id)
+
+    @app.get("/api/domains/scans/{scan_id}/report.{fmt}")
+    def domain_scan_report(
+        scan_id: int,
+        fmt: str,
+        acknowledge: int = 0,
+        user=Depends(require_user),
+        c: sqlite3.Connection = Depends(conn),
+    ):
+        if acknowledge != 1:
+            raise HTTPException(428, reports.EXPORT_WARNING)
+        view = domain_call(domains.scan_view, c, crypto, user, scan_id)
+        if fmt == "html":
+            data, media = domain_report.render_html(view).encode("utf-8"), "text/html"
+        elif fmt == "pdf":
+            data, media = domain_report.render_pdf(view), "application/pdf"
+        else:
+            raise HTTPException(404, "Format must be html or pdf.")
+        audit.record(c, clock, user["email"], "domain_report_exported", scan_id=scan_id, format=fmt)
+        return RawResponse(
+            data,
+            media_type=media,
+            headers={
+                "Content-Disposition": f'attachment; filename="vanishtrace-domain-{scan_id}.{fmt}"',
+                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+            },
+        )
 
     dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
     if dist.is_dir():

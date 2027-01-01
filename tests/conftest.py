@@ -48,6 +48,18 @@ class FakeWeb:
         return httpx.Client(transport=httpx.MockTransport(self.handler))
 
 
+class FakeDNS:
+    """Stands in for DNS: records[(name, rdtype)] = [texts]. Records every query."""
+
+    def __init__(self):
+        self.records: dict[tuple[str, str], list[str]] = {}
+        self.queries: list[tuple[str, str]] = []
+
+    def resolve(self, name: str, rdtype: str) -> list[str]:
+        self.queries.append((name, rdtype))
+        return list(self.records.get((name, rdtype), []))
+
+
 class FakeComputer:
     """A generated test computer: browser profiles and a temp folder under tmp_path.
     Tests never point erase code at real user folders."""
@@ -75,6 +87,7 @@ class Harness:
         self.clock = FrozenClock()
         self.mailer = MemoryMailer(is_dev=dev_mode)
         self.web = FakeWeb()
+        self.dns = FakeDNS()
         self.settings = Settings(data_dir=tmp_path / "vt-data", port=8765)
         self.crypto = Crypto(Fernet.generate_key())
         self.app = create_app(
@@ -88,6 +101,7 @@ class Harness:
             local_env=self.computer.env,
             llm=llm or FakeLLM([]),
             cloud_llm=cloud_llm or FakeLLM([]),  # tests never reach the real cloud
+            resolver=self.dns.resolve,  # tests never query real DNS
         )
         self.client = TestClient(self.app, base_url="http://127.0.0.1:8765")
         self.db = self.app.state.db

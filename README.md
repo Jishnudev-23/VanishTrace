@@ -1,7 +1,7 @@
 # VanishTrace
 
 A local-first tool that finds a person's digital footprint, helps erase it, and checks what is
-left. See `VANISHTRACE_PLAN.md` for the full plan. **Status: all phases (1-7) and Additions A and B finished.**
+left. See `VANISHTRACE_PLAN.md` for the full plan. **Status: all phases (1-7) and Additions A, B and D finished.**
 
 The app listens on 127.0.0.1 only. It never claims "zero trace", and a finding cannot be marked
 erased unless a verified action backs it.
@@ -155,6 +155,14 @@ reports can be deleted. A report about a target can only be sent to the email th
 consent. An optional plain-language explanation from the local assistant is kept only if it
 contains no numbers.
 
+## Domain Recon (Addition D)
+
+Domains tab: checks what an organisation's domain exposes from public sources only
+(certificate logs, DNS, public documents, public code, email address format). It runs only on
+a domain you prove you control with a DNS TXT record (`_vanishtrace.<domain>`), checked again
+before every scan, or on a reserved test domain such as `demo.example.com` (mock data). Staff
+are never profiled: personal names and addresses are masked before anything is stored.
+
 ### Try it safely on a test computer
 
 ```powershell
@@ -211,6 +219,7 @@ backend/
              requests.py, brokers.py, files.py, device_guides.py, self_delete.py
   verify/    rescan.py (compare and verify), report.py
   reports/   snapshot.py, render_html.py, render_pdf.py, service.py
+  domains/   verify.py, sources.py, service.py, report.py
   assistant/ llm.py (local and cloud clients), tools.py, chat.py, redact.py, cloud_optin.py
 frontend/    React (Vite) dashboard
 tools/       make_test_computer.py, forensic/plant_markers.py, forensic/search_markers.py

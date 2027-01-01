@@ -274,6 +274,42 @@ MIGRATIONS: list[str] = [
         shared_at     TEXT
     );
     """,
+    # 8: Addition D (Domain Recon). Organisation exposure only; no staff profiles are stored.
+    """
+    CREATE TABLE IF NOT EXISTS domain (
+        id            INTEGER PRIMARY KEY,
+        subject_id    INTEGER NOT NULL REFERENCES subject(id),
+        name          TEXT NOT NULL,
+        token         TEXT NOT NULL,
+        verified_at   TEXT,
+        verified_via  TEXT CHECK (verified_via IS NULL
+                                  OR verified_via IN ('dns_txt', 'test_domain')),
+        created_at    TEXT NOT NULL,
+        UNIQUE (subject_id, name)
+    );
+    CREATE TABLE IF NOT EXISTS domain_scan (
+        id            INTEGER PRIMARY KEY,
+        domain_id     INTEGER NOT NULL REFERENCES domain(id),
+        status        TEXT NOT NULL DEFAULT 'queued',
+        mock          INTEGER NOT NULL DEFAULT 0,
+        inputs_json   TEXT NOT NULL DEFAULT '{}',
+        sources_json  TEXT NOT NULL DEFAULT '{}',
+        created_at    TEXT NOT NULL,
+        finished_at   TEXT
+    );
+    CREATE TABLE IF NOT EXISTS domain_finding (
+        id            INTEGER PRIMARY KEY,
+        scan_id       INTEGER NOT NULL REFERENCES domain_scan(id),
+        source        TEXT NOT NULL,
+        category      TEXT NOT NULL,
+        severity      TEXT NOT NULL CHECK (severity IN ('info', 'low', 'medium', 'high')),
+        title         TEXT NOT NULL,
+        detail_enc    BLOB NOT NULL,      -- already masked before storing; encrypted anyway
+        fix           TEXT NOT NULL,
+        evidence_date TEXT,
+        found_at      TEXT NOT NULL
+    );
+    """,
 ]
 
 

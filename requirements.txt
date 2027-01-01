@@ -1,5 +1,6 @@
 cryptography==51.0.1
 defusedxml==0.7.1
+dnspython==2.9.2
 email-validator==2.4.0
 fastapi==0.168.2
 httpx==0.29.0

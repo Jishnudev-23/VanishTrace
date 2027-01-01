@@ -67,6 +67,11 @@ export const api = {
   assistantStatus: () => call("GET", "/api/assistant/status"),
   assistantChat: (message, history, style, use_cloud = false) =>
     call("POST", "/api/assistant/chat", { message, history, style, use_cloud }),
+  domains: () => call("GET", "/api/domains"),
+  addDomain: (name) => call("POST", "/api/domains", { name }),
+  verifyDomain: (id) => call("POST", `/api/domains/${id}/verify`),
+  scanDomain: (id, urls) => call("POST", `/api/domains/${id}/scans`, { urls }),
+  domainScan: (id) => call("GET", `/api/domains/scans/${id}`),
   reports: () => call("GET", "/api/reports"),
   createReport: (scan_id, kind, explain) => call("POST", "/api/reports", { scan_id, kind, explain }),
   shareReport: (id, recipient) =>

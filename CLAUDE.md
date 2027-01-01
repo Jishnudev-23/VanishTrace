@@ -4,7 +4,7 @@
 Local-first digital footprint finder and eraser. Plan: VANISHTRACE_PLAN.md.
 
 ## Current phase
-All phases and Additions A and B finished (2027-01-02). Open: the user's VM forensic run, a real cloud test. Update this line at the start of each phase.
+Addition D: Domain Recon, finished; waits for the user's OK. Next: E-lite (guided device security, no location, no device data stored). Plan: VANISHTRACE_PLAN_V2.md. Update this line at the start of each phase.
 
 ## Non-negotiable rules
 - Build one phase at a time. Run the tests, show the result, then wait for the user's OK.
@@ -59,6 +59,10 @@ All phases and Additions A and B finished (2027-01-02). Open: the user's VM fore
 - Reports: one encrypted snapshot per report; every version/format renders from it. Keep the
   counts box wording in reports/common.py identical for both versions, and the status right
   after the F<id> reference. AI text only as a digit-free explanation from the local model.
+- Domain Recon: TXT at _vanishtrace.<domain>, re-checked before every scan; reserved test
+  domains get mock data only. Mask personal names/addresses BEFORE storing. Tests use FakeDNS.
+- Addition E as written is not buildable (no official device/location APIs; conflicts with
+  rule 4). User chose E-lite: guidance and links to each platform's own pages only.
 - No broker opt-out URLs are shipped (they go stale); users add their own, search link offered.
 - Python edits of files with non-ASCII text: always read/write with encoding="utf-8"
   (this PC's default is cp1252).
