@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
@@ -22,6 +23,9 @@ from .config import BIND_HOST, CONSENT_TTL_SECONDS, SESSION_TTL_SECONDS, Setting
 from .crypto import Crypto, load_or_create_data_key
 from .db import Database
 from .mailer import Mailer, MailerUnavailable, build_mailer
+from .recon import guided
+from .recon.base import Plugin
+from .recon.runner import HttpFactory, ScanRunner, default_http
 
 COOKIE = "vt_session"
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -50,6 +54,12 @@ class ScanIn(BaseModel):
     email: str | None = Field(default=None, max_length=254)
     usernames: list[str] = Field(default_factory=list, max_length=50)
     consent_id: int | None = None
+    mbox_paths: list[str] = Field(default_factory=list, max_length=5)
+    file_paths: list[str] = Field(default_factory=list, max_length=500)
+
+
+class ConfirmationIn(BaseModel):
+    decision: str = Field(pattern=r"^(confirmed|rejected)$")
 
 
 def create_app(
@@ -57,12 +67,16 @@ def create_app(
     clock: Clock | None = None,
     mailer: Mailer | None = None,
     crypto: Crypto | None = None,
+    plugins: list[Plugin] | None = None,
+    http_factory: HttpFactory = default_http,
+    inline_scans: bool = False,
 ) -> FastAPI:
     settings = settings or Settings()
     clock = clock or Clock()
     mailer = mailer or build_mailer(settings)
     crypto = crypto or Crypto(load_or_create_data_key())
     database = Database(settings.db_path)
+    runner = ScanRunner(database, crypto, clock, plugins, http_factory, inline=inline_scans)
 
     app = FastAPI(title="VanishTrace", version="0.1.0")
     app.state.settings = settings
@@ -284,7 +298,11 @@ def create_app(
     @app.post("/api/scans", status_code=201)
     def start_scan(body: ScanIn, user=Depends(current_user)):
         email = email_or_422(body.email) if body.email else None
-        req = ScanRequest(body.mode, email, tuple(body.usernames), body.consent_id)
+        mbox = [p.strip() for p in body.mbox_paths if p.strip()]
+        files = [p.strip() for p in body.file_paths if p.strip()]
+        req = ScanRequest(
+            body.mode, email, tuple(body.usernames), body.consent_id, bool(mbox or files)
+        )
         actor = user["email"] if user is not None else "anonymous"
         with database.transaction() as c:
             try:
@@ -305,9 +323,18 @@ def create_app(
             else:
                 rejected = None
                 scan_id = c.execute(
-                    "INSERT INTO scan (subject_id, consent_id, mode, scope_json, created_at)"
-                    " VALUES (?, ?, ?, ?, ?)",
-                    (ok.subject_id, ok.consent_id, ok.mode, ok.scope.to_json(), iso(clock.now())),
+                    "INSERT INTO scan (subject_id, consent_id, mode, scope_json, created_at,"
+                    " requested_by, inputs_json, mock) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        ok.subject_id,
+                        ok.consent_id,
+                        ok.mode,
+                        ok.scope.to_json(),
+                        iso(clock.now()),
+                        user["id"],
+                        json.dumps({"mbox_paths": mbox, "file_paths": files}),
+                        int(ok.dev_verified),
+                    ),
                 ).lastrowid
                 audit.record(
                     c,
@@ -324,6 +351,7 @@ def create_app(
             return JSONResponse(
                 {"reason": rejected.reason, "detail": rejected.message}, status_code=status_code
             )
+        runner.start(scan_id)
         return {
             "scan_id": scan_id,
             "mode": ok.mode,
@@ -331,8 +359,102 @@ def create_app(
             "usernames": list(ok.scope.usernames),
             "status": "queued",
             "dev_verified": ok.dev_verified,
-            "note": "Recon sources are added in Phase 2. This scan is recorded but not run.",
         }
+
+    def owned_scan(c: sqlite3.Connection, scan_id: int, user) -> sqlite3.Row:
+        row = c.execute(
+            "SELECT * FROM scan WHERE id = ? AND requested_by = ?", (scan_id, user["id"])
+        ).fetchone()
+        if row is None:
+            raise HTTPException(404, "No such scan.")
+        return row
+
+    def scan_summary(c: sqlite3.Connection, row: sqlite3.Row) -> dict:
+        scope = consent_mod.Scope.from_json(row["scope_json"])
+        counts = c.execute(
+            "SELECT COUNT(*) AS n, SUM(confirmation = 'unconfirmed') AS unconfirmed"
+            " FROM finding WHERE scan_id = ?",
+            (row["id"],),
+        ).fetchone()
+        return {
+            "id": row["id"],
+            "mode": row["mode"],
+            "email": scope.email,
+            "usernames": list(scope.usernames),
+            "consent_id": row["consent_id"],
+            "status": row["status"],
+            "mock": bool(row["mock"]),
+            "created_at": row["created_at"],
+            "finished_at": row["finished_at"],
+            "findings": counts["n"],
+            "unconfirmed": counts["unconfirmed"] or 0,
+        }
+
+    @app.get("/api/scans")
+    def list_scans(user=Depends(require_user), c: sqlite3.Connection = Depends(conn)):
+        rows = c.execute(
+            "SELECT * FROM scan WHERE requested_by = ? ORDER BY id DESC LIMIT 100", (user["id"],)
+        ).fetchall()
+        return [scan_summary(c, r) for r in rows]
+
+    @app.get("/api/scans/{scan_id}")
+    def get_scan(scan_id: int, user=Depends(require_user), c: sqlite3.Connection = Depends(conn)):
+        row = owned_scan(c, scan_id, user)
+        sources = c.execute(
+            "SELECT source, status, message, found, mock, started_at, finished_at"
+            " FROM scan_source WHERE scan_id = ? ORDER BY id",
+            (scan_id,),
+        ).fetchall()
+        findings = c.execute(
+            "SELECT * FROM finding WHERE scan_id = ? ORDER BY source, id", (scan_id,)
+        ).fetchall()
+        return {
+            **scan_summary(c, row),
+            "sources": [{**dict(s), "mock": bool(s["mock"])} for s in sources],
+            "findings": [finding_out(f) for f in findings],
+            "guided_queries": guided.queries(consent_mod.Scope.from_json(row["scope_json"])),
+        }
+
+    def finding_out(f: sqlite3.Row) -> dict:
+        return {
+            "id": f["id"],
+            "source": f["source"],
+            "type": f["type"],
+            "value": crypto.decrypt(f["value_enc"]),
+            "detail": json.loads(crypto.decrypt(f["detail_enc"])) if f["detail_enc"] else {},
+            "confidence": f["confidence"],
+            "found_at": f["found_at"],
+            "evidence_date": f["evidence_date"],
+            "confirmation": f["confirmation"],
+            "status": f["status"],
+            "is_mock": bool(f["is_mock"]),
+        }
+
+    @app.post("/api/findings/{finding_id}/confirmation")
+    def confirm_finding(finding_id: int, body: ConfirmationIn, user=Depends(require_user)):
+        with database.transaction() as c:
+            row = c.execute(
+                "SELECT f.* FROM finding f JOIN scan s ON s.id = f.scan_id"
+                " WHERE f.id = ? AND s.requested_by = ?",
+                (finding_id, user["id"]),
+            ).fetchone()
+            if row is None:
+                raise HTTPException(404, "No such finding.")
+            if row["confirmation"] is None:
+                raise HTTPException(409, "This finding does not need confirmation.")
+            c.execute(
+                "UPDATE finding SET confirmation = ? WHERE id = ?", (body.decision, finding_id)
+            )
+            audit.record(
+                c,
+                clock,
+                user["email"],
+                "finding_confirmation",
+                finding_id=finding_id,
+                decision=body.decision,
+            )
+            row = c.execute("SELECT * FROM finding WHERE id = ?", (finding_id,)).fetchone()
+        return finding_out(row)
 
     # ---- audit log --------------------------------------------------------------------
 

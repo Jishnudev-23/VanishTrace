@@ -4,7 +4,7 @@
 Local-first digital footprint finder and eraser. Plan: VANISHTRACE_PLAN.md.
 
 ## Current phase
-Phase 1: Base, finished. Phase 2 waits for the user's OK. Update this line at the start of each phase.
+Phase 2: Trace Finder, finished. Phase 3 waits for the user's OK. Update this line at the start of each phase.
 
 ## Non-negotiable rules
 - Build one phase at a time. Run the tests, show the result, then wait for the user's OK.
@@ -23,11 +23,18 @@ Phase 1: Base, finished. Phase 2 waits for the user's OK. Update this line at th
   are flagged (`verified_via = 'dev_outbox'`, `consent.dev_outbox = 1`) and shown as "dev".
 - A consent's scope cannot change; a new scope needs a new consent.
 - Test emails use example.com: email-validator rejects the reserved .test domain.
+- Dev-verified subjects get mock data from every network source (user did not object, 2027-01-01).
+- Mock findings are stored with is_mock = 1 and shown as "mock". Later phases must exclude them
+  from real scores and reports, or label them.
+- Maigret runs as a subprocess with --no-recursion and --no-extracting (checked against 0.6.8).
+- Tests never touch the network: the harness injects a recording fake transport.
+- Repo: github.com/Jishnudev-23/VanishTrace (public, created by the user).
 
 ## Commands
 - Tests: `.venv/Scripts/python -m pytest -q`
 - Style: `.venv/Scripts/python -m ruff check .` and `.venv/Scripts/python -m ruff format --check .`
 - Server: `.venv/Scripts/python -m backend`
+- Optional username search: `.venv/Scripts/python -m pip install -r requirements-maigret.txt`
 - Dashboard: `cd frontend && npm run build` (served by the server) or `npm run dev`
 
 ## Definition of done per phase

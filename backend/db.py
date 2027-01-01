@@ -124,6 +124,44 @@ BEGIN SELECT RAISE(ABORT, 'a finding is erased only after a verified action'); E
 """
 
 
+# Schema changes after Phase 1. Each entry runs once; PRAGMA user_version records progress.
+MIGRATIONS: list[str] = [
+    # 1: Phase 2 (Trace Finder)
+    """
+    ALTER TABLE scan ADD COLUMN requested_by INTEGER REFERENCES subject(id);
+    ALTER TABLE scan ADD COLUMN inputs_json TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE scan ADD COLUMN mock INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE scan ADD COLUMN finished_at TEXT;
+    UPDATE scan SET requested_by = subject_id WHERE mode = 'self' AND requested_by IS NULL;
+    UPDATE scan SET requested_by = (SELECT requested_by FROM consent c WHERE c.id = scan.consent_id)
+        WHERE mode = 'target' AND requested_by IS NULL;
+
+    -- Source-specific details (URLs, subjects, dates) are personal data: encrypted.
+    ALTER TABLE finding ADD COLUMN detail_enc BLOB;
+    -- Date the evidence itself carries (breach date, email date, commit date), if any.
+    ALTER TABLE finding ADD COLUMN evidence_date TEXT;
+    -- Username matches need the user's confirmation: 'unconfirmed', 'confirmed', 'rejected'.
+    -- NULL means the finding needs no confirmation.
+    ALTER TABLE finding ADD COLUMN confirmation TEXT
+        CHECK (confirmation IS NULL OR confirmation IN ('unconfirmed', 'confirmed', 'rejected'));
+    ALTER TABLE finding ADD COLUMN is_mock INTEGER NOT NULL DEFAULT 0;
+
+    CREATE TABLE IF NOT EXISTS scan_source (
+        id           INTEGER PRIMARY KEY,
+        scan_id      INTEGER NOT NULL REFERENCES scan(id),
+        source       TEXT NOT NULL,
+        status       TEXT NOT NULL CHECK (status IN
+                         ('queued', 'running', 'done', 'skipped', 'error', 'stopped')),
+        message      TEXT,
+        found        INTEGER NOT NULL DEFAULT 0,
+        mock         INTEGER NOT NULL DEFAULT 0,
+        started_at   TEXT,
+        finished_at  TEXT
+    );
+    """,
+]
+
+
 class Database:
     def __init__(self, path: Path | str) -> None:
         self.path = str(path)
@@ -131,6 +169,10 @@ class Database:
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
             conn.executescript(SCHEMA)
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            for number, script in enumerate(MIGRATIONS, start=1):
+                if number > version:
+                    conn.executescript(f"BEGIN; {script}; PRAGMA user_version = {number}; COMMIT;")
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:

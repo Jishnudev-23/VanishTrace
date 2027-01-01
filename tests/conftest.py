@@ -1,5 +1,6 @@
 import re
 
+import httpx
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
@@ -14,12 +15,54 @@ USER = "alice@example.com"
 TARGET = "bob@example.com"
 
 
+@pytest.fixture(autouse=True)
+def no_real_secrets(monkeypatch):
+    """Tests never read real API keys from the environment or the OS keyring."""
+    import os
+
+    def env_only(name):
+        return os.environ.get(name)
+
+    for mod in ("backend.config", "backend.recon.hibp", "backend.recon.github"):
+        monkeypatch.setattr(f"{mod}.secret", env_only)
+    for name in ("VT_HIBP_API_KEY", "VT_GITHUB_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+
+
+class FakeWeb:
+    """Stands in for the internet. Records every request; answers from `routes`."""
+
+    def __init__(self):
+        self.requests: list[httpx.Request] = []
+        self.routes: dict[str, tuple[int, object]] = {}
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        for prefix, (status, body) in self.routes.items():
+            if str(request.url).startswith(prefix):
+                return httpx.Response(status, json=body)
+        return httpx.Response(404, json={"message": "Not Found"})
+
+    def client(self) -> httpx.Client:
+        return httpx.Client(transport=httpx.MockTransport(self.handler))
+
+
 class Harness:
-    def __init__(self, tmp_path):
+    def __init__(self, tmp_path, dev_mode=False, plugins=None):
         self.clock = FrozenClock()
-        self.mailer = MemoryMailer()
+        self.mailer = MemoryMailer(is_dev=dev_mode)
+        self.web = FakeWeb()
         self.settings = Settings(data_dir=tmp_path, port=8765)
-        self.app = create_app(self.settings, self.clock, self.mailer, Crypto(Fernet.generate_key()))
+        self.crypto = Crypto(Fernet.generate_key())
+        self.app = create_app(
+            self.settings,
+            self.clock,
+            self.mailer,
+            self.crypto,
+            plugins=plugins,
+            http_factory=self.web.client,
+            inline_scans=True,
+        )
         self.client = TestClient(self.app, base_url="http://127.0.0.1:8765")
         self.db = self.app.state.db
 
@@ -44,7 +87,19 @@ class Harness:
         assert r.status_code == 200, r.text
         return cid
 
+    def scan(self, **body) -> dict:
+        r = self.client.post("/api/scans", json=body)
+        assert r.status_code == 201, r.text
+        detail = self.client.get(f"/api/scans/{r.json()['scan_id']}")
+        assert detail.status_code == 200, detail.text
+        return detail.json()
+
 
 @pytest.fixture
 def h(tmp_path):
     return Harness(tmp_path)
+
+
+@pytest.fixture
+def dev_h(tmp_path):
+    return Harness(tmp_path, dev_mode=True)

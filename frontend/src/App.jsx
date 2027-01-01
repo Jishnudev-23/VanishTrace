@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api.js";
+import Findings from "./Findings.jsx";
 
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString() : "—");
 
@@ -89,25 +90,48 @@ function SignIn({ onSignedIn, devMode }) {
 
 function SelfScan({ me, onScan }) {
   const [usernames, setUsernames] = useState("");
+  const [mbox, setMbox] = useState("");
+  const [files, setFiles] = useState("");
+  const lines = (t) =>
+    t
+      .split(/\r?\n/)
+      .map((x) => x.trim())
+      .filter(Boolean);
   return (
     <section className="panel">
       <h2>Self scan</h2>
       <p className="muted">
-        Scope: your verified email <strong>{me.email}</strong> and any usernames you list.
-        Recon sources are added in Phase 2; for now the gate decision is recorded.
+        Scope: your verified email <strong>{me.email}</strong> and the usernames you list. Network
+        sources: Have I Been Pwned, GitHub, Maigret. Local sources read only files you name here.
       </p>
       <form
-        className="row"
         onSubmit={(e) => {
           e.preventDefault();
-          onScan({ mode: "self", usernames: splitNames(usernames) });
+          onScan({
+            mode: "self",
+            usernames: splitNames(usernames),
+            mbox_paths: lines(mbox),
+            file_paths: lines(files),
+          });
         }}
       >
-        <input
-          placeholder="Usernames, comma separated (optional)"
-          value={usernames}
-          onChange={(e) => setUsernames(e.target.value)}
-        />
+        <label>
+          Usernames (comma separated, optional)
+          <input value={usernames} onChange={(e) => setUsernames(e.target.value)} />
+        </label>
+        <label>
+          Mailbox export (.mbox), full path, optional
+          <input
+            placeholder="C:\Users\you\Downloads\All mail.mbox"
+            value={mbox}
+            onChange={(e) => setMbox(e.target.value)}
+          />
+        </label>
+        <label>
+          Files to check for metadata, one full path per line, optional (jpg, png, tiff, webp,
+          pdf, docx, xlsx, pptx)
+          <textarea rows={3} value={files} onChange={(e) => setFiles(e.target.value)} />
+        </label>
         <button>Start self scan</button>
       </form>
     </section>
@@ -295,6 +319,7 @@ export default function App() {
   const [tab, setTab] = useState("scan");
   const [consents, setConsents] = useState([]);
   const [audit, setAudit] = useState(null);
+  const [selectedScan, setSelectedScan] = useState(null);
   const [notice, setNotice] = useState(null);
 
   const reload = useCallback(async () => {
@@ -317,13 +342,10 @@ export default function App() {
   const onScan = async (body) => {
     setNotice(null);
     try {
-      const r = await api.scan(body);
-      setNotice({
-        kind: "ok",
-        text: `Scan #${r.scan_id} authorized for ${r.email}${
-          r.usernames.length ? ` and ${r.usernames.join(", ")}` : ""
-        }. ${r.note}`,
-      });
+      const r = await api.startScan(body);
+      setNotice({ kind: "ok", text: `Scan #${r.scan_id} started for ${r.email}.` });
+      setSelectedScan(r.scan_id);
+      setTab("findings");
     } catch (e) {
       setNotice({ kind: "error", text: `Scan rejected: ${e.message}`, reason: e.reason });
     }
@@ -372,6 +394,7 @@ export default function App() {
             <nav>
               {[
                 ["scan", "Scan"],
+                ["findings", "Findings"],
                 ["consent", "Consent"],
                 ["audit", "Audit log"],
               ].map(([id, label]) => (
@@ -389,6 +412,13 @@ export default function App() {
                 onScan={onScan}
                 setNotice={setNotice}
                 consentDays={status.consent_days}
+              />
+            )}
+            {tab === "findings" && (
+              <Findings
+                selected={selectedScan}
+                setSelected={setSelectedScan}
+                setNotice={setNotice}
               />
             )}
             {tab === "audit" && <AuditLog audit={audit} />}

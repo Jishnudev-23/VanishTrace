@@ -1,7 +1,7 @@
 # VanishTrace
 
 A local-first tool that finds a person's digital footprint, helps erase it, and checks what is
-left. See `VANISHTRACE_PLAN.md` for the full plan. **Status: Phase 1 (Base) finished.**
+left. See `VANISHTRACE_PLAN.md` for the full plan. **Status: Phase 2 (Trace Finder) finished.**
 
 The app listens on 127.0.0.1 only. It never claims "zero trace", and a finding cannot be marked
 erased unless a verified action backs it.
@@ -39,6 +39,20 @@ Then start the server and open http://127.0.0.1:8765:
 For dashboard work with hot reload, also run `npm run dev` in `frontend` and open
 http://127.0.0.1:5173.
 
+## Sources (Phase 2)
+
+| Source | Mode | Needs | Without it |
+|---|---|---|---|
+| Inbox discovery (.mbox export) | self only | a path to your export | skipped |
+| Metadata in files you pick | self only | full paths | skipped |
+| Have I Been Pwned | self, target | `VT_HIBP_API_KEY` (paid) | labelled mock data |
+| GitHub commits and accounts | self, target | nothing; `VT_GITHUB_TOKEN` raises the rate limit | works, lower limit |
+| Maigret username search | self, target | `pip install -r requirements-maigret.txt` | skipped |
+| Guided searches | self, target | nothing | links only, nothing fetched |
+
+Accounts verified in dev mode get mock data from every network source. Username matches stay
+"unconfirmed" until you mark them "Mine" or "Not mine".
+
 ## Settings
 
 | Variable | Meaning | Default |
@@ -49,6 +63,8 @@ http://127.0.0.1:5173.
 | `VT_DATA_KEY` | Encryption key for findings (else OS keyring; created on first run) | keyring |
 | `VT_SMTP_HOST`, `VT_SMTP_PORT`, `VT_SMTP_USER`, `VT_SMTP_FROM` | SMTP with STARTTLS | port 587 |
 | `VT_SMTP_PASSWORD` | SMTP password (or OS keyring) | keyring |
+| `VT_HIBP_API_KEY` | Have I Been Pwned key (or OS keyring) | mock data |
+| `VT_GITHUB_TOKEN` | GitHub token, read-only public access is enough (or OS keyring) | none |
 
 ## Checks
 
@@ -65,12 +81,14 @@ http://127.0.0.1:5173.
 ```
 backend/
   auth/      otp.py, sessions.py, consent.py, gate.py (the scan gate)
+  recon/     one file per source, base.py (interface), runner.py, guided.py
+  paths.py   path safety for files the user selects
   audit.py   append-only, hash-chained audit log
   db.py      schema; some safety rules are enforced by triggers
   crypto.py  encryption of findings, keyed hashes of codes and tokens
   mailer.py  SMTP / dev outbox
   main.py    FastAPI app
-  recon/ scoring/ erase/ verify/ assistant/   later phases
+  scoring/ erase/ verify/ assistant/   later phases
 frontend/    React (Vite) dashboard
 tests/
 docs/reviews/phase-N.md

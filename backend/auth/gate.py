@@ -4,7 +4,7 @@ Rules (VANISHTRACE_PLAN.md, safety rules 1 and 2):
 - The user must be a verified self subject (email OTP).
 - Self mode: only the user's own verified email.
 - Target mode: an active consent that this user requested, not expired or revoked, and only
-  the email and usernames listed in that consent.
+  the email and usernames listed in that consent. No mailbox or file inputs.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ class ScanRequest:
     email: str | None = None
     usernames: tuple[str, ...] = ()
     consent_id: int | None = None
+    has_local_inputs: bool = False  # .mbox or files: self mode only
 
 
 @dataclass(frozen=True)
@@ -73,6 +74,11 @@ def authorize_scan(
 
     if req.mode != "target":
         raise ScanRejected("bad_request", "Mode must be 'self' or 'target'.")
+    if req.has_local_inputs:
+        raise ScanRejected(
+            "self_only_source",
+            "Inbox discovery and file metadata work only on your own data, in self mode.",
+        )
     if req.consent_id is None:
         raise ScanRejected("consent_required", "A target scan needs the target's consent.")
 

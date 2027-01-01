@@ -1,0 +1,44 @@
+{
+  "GitLab": {
+    "username": "persona_test",
+    "parsing_enabled": false,
+    "url_main": "https://gitlab.com/",
+    "url_user": "https://gitlab.com/persona_test",
+    "status": {
+      "username": "persona_test",
+      "site_name": "GitLab",
+      "url": "https://gitlab.com/persona_test",
+      "status": "Claimed",
+      "ids": {},
+      "confidence": "high",
+      "tags": ["coding"],
+      "keywords": [],
+      "keyword_match_status": "None"
+    },
+    "http_status": 200,
+    "is_similar": false,
+    "rank": 3000
+  },
+  "Reddit": {
+    "username": "persona_test",
+    "url_user": "https://www.reddit.com/user/persona_test",
+    "status": {
+      "username": "persona_test",
+      "site_name": "Reddit",
+      "url": "https://www.reddit.com/user/persona_test",
+      "status": "Claimed",
+      "ids": {},
+      "confidence": "low",
+      "tags": ["forum", "news"],
+      "keywords": [],
+      "keyword_match_status": "None"
+    },
+    "http_status": 200,
+    "rank": null
+  },
+  "Odd": {
+    "username": "persona_test",
+    "url_user": "https://odd.example.com/persona_test",
+    "status": {"site_name": "Odd", "status": "Available", "confidence": null, "tags": []}
+  }
+}

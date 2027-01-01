@@ -35,6 +35,9 @@ export const api = {
     call("POST", "/api/consents", { target_email, usernames }),
   confirmConsent: (id, code) => call("POST", `/api/consents/${id}/confirm`, { code }),
   revokeConsent: (id) => call("POST", `/api/consents/${id}/revoke`),
-  scan: (body) => call("POST", "/api/scans", body),
+  startScan: (body) => call("POST", "/api/scans", body),
+  scans: () => call("GET", "/api/scans"),
+  scan: (id) => call("GET", `/api/scans/${id}`),
+  confirmFinding: (id, decision) => call("POST", `/api/findings/${id}/confirmation`, { decision }),
   audit: () => call("GET", "/api/audit"),
 };
