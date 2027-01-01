@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api.js";
+import FullErase from "./FullErase.jsx";
 
 const CATS = [
   ["history", "History"],
@@ -9,7 +10,7 @@ const CATS = [
 const size = (b) =>
   b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} KB`;
 
-function JobPanel({ job, onUpdate, setNotice }) {
+export function JobPanel({ job, onUpdate, setNotice }) {
   const [backup, setBackup] = useState("");
   const [ack, setAck] = useState(false);
   const [phrase, setPhrase] = useState("");
@@ -145,7 +146,8 @@ function JobPanel({ job, onUpdate, setNotice }) {
             ? `${job.result.changed} files deleted (${size(job.result.deleted_bytes)}). ` +
               `${job.result.failed} could not be deleted (in use or no permission). ` +
               `${job.result.remaining} still present after the check. ` +
-              `${job.result.skipped_links} links skipped.`
+              `${job.result.skipped_links} links skipped.` +
+              (job.result.overwritten ? ` ${job.result.overwritten} overwritten first.` : "")
             : `${job.result.changed} files cleaned and checked. ` +
               `${job.result.still_has_metadata} still have metadata. ${job.result.failed} failed.`}
           <div className="small">{job.result.note}</div>
@@ -479,7 +481,24 @@ function Guides({ setNotice }) {
   );
 }
 
-export default function Erase({ setNotice }) {
+export default function Erase({ setNotice, onWiped }) {
+  const [mode, setMode] = useState("vanish");
+  return (
+    <>
+      <div className="subtabs">
+        <button className={mode === "vanish" ? "tab on" : "tab"} onClick={() => setMode("vanish")}>
+          Vanish Erase
+        </button>
+        <button className={mode === "full" ? "tab on" : "tab"} onClick={() => setMode("full")}>
+          Full Erase
+        </button>
+      </div>
+      {mode === "full" ? <FullErase setNotice={setNotice} onWiped={onWiped} /> : <VanishErase setNotice={setNotice} />}
+    </>
+  );
+}
+
+function VanishErase({ setNotice }) {
   return (
     <>
       <p className="notice warn">

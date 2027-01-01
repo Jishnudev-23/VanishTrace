@@ -1,7 +1,7 @@
 # VanishTrace
 
 A local-first tool that finds a person's digital footprint, helps erase it, and checks what is
-left. See `VANISHTRACE_PLAN.md` for the full plan. **Status: Phase 4 (Vanish Erase) finished.**
+left. See `VANISHTRACE_PLAN.md` for the full plan. **Status: Phase 5 (Full Erase) finished.**
 
 The app listens on 127.0.0.1 only. It never claims "zero trace", and a finding cannot be marked
 erased unless a verified action backs it.
@@ -80,6 +80,24 @@ Every action is preview -> dry run (the default) -> real run, which needs a back
 the typed confirmation phrase, within 15 minutes of the preview. Links and junctions are
 never followed. Deleted files may still be recoverable with forensic tools.
 
+## Full Erase (Phase 5)
+
+Erase tab, "Full Erase": everything in Vanish Erase, plus:
+
+- **Erasure request letters**: GDPR (Article 17, reply within one month), India DPDP
+  (Section 12, reply within ninety days; marked for use from 13 May 2027) or a plain request.
+  You edit and send the letter yourself; the tracker keeps sent dates, reply deadlines and
+  outcomes. "Completed" makes the finding "pending" until a re-scan checks it.
+- **Data broker opt-out tracker** with re-check dates (brokers often list people again).
+- **Delete chosen files and folders**, with an optional single overwrite. Deleting does not
+  reliably destroy data on SSDs, USB sticks and memory cards; the app says so every time.
+  Home, whole top-level folders (Documents, Desktop ...), drive roots, system folders and
+  VanishTrace's own folders are refused.
+- **Device wipe guides** (the app never runs these): SSD and HDD secure erase, Android,
+  iPhone, cloud storage, TVs, routers, watches, speakers, USB sticks and memory cards.
+- **Delete VanishTrace's own data**: the database (including the audit log), outbox,
+  backups and the data key in the OS keyring. Typed phrase: DELETE MY VANISHTRACE DATA.
+
 ### Try it safely on a test computer
 
 ```powershell
@@ -130,7 +148,8 @@ backend/
   crypto.py  encryption of findings, keyed hashes of codes and tokens
   mailer.py  SMTP / dev outbox
   main.py    FastAPI app
-  erase/     basic.py (preview/run), browsers.py, local_fs.py, metadata_strip.py, guides.py
+  erase/     basic.py (preview/run), browsers.py, local_fs.py, metadata_strip.py, guides.py,
+             requests.py, brokers.py, files.py, device_guides.py, self_delete.py
   verify/ assistant/   later phases
 frontend/    React (Vite) dashboard
 tools/       make_test_computer.py

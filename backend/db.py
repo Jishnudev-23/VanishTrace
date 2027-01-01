@@ -201,6 +201,36 @@ MIGRATIONS: list[str] = [
         UNIQUE (subject_id, list, finding_id, step)
     );
     """,
+    # 4: Phase 5 (Full Erase)
+    """
+    CREATE TABLE IF NOT EXISTS erasure_request (
+        id            INTEGER PRIMARY KEY,
+        subject_id    INTEGER NOT NULL REFERENCES subject(id),
+        finding_id    INTEGER NOT NULL DEFAULT 0,      -- 0 = not tied to a finding
+        organisation  TEXT NOT NULL,
+        contact       TEXT NOT NULL DEFAULT '',
+        law           TEXT NOT NULL CHECK (law IN ('gdpr', 'dpdp', 'generic')),
+        letter_enc    BLOB NOT NULL,                   -- holds name and identifiers
+        status        TEXT NOT NULL DEFAULT 'draft' CHECK (status IN
+                          ('draft', 'sent', 'replied', 'completed', 'refused', 'cannot_remove')),
+        created_at    TEXT NOT NULL,
+        sent_at       TEXT,
+        due_at        TEXT,
+        closed_at     TEXT
+    );
+    CREATE TABLE IF NOT EXISTS broker_optout (
+        id            INTEGER PRIMARY KEY,
+        subject_id    INTEGER NOT NULL REFERENCES subject(id),
+        name          TEXT NOT NULL,
+        url           TEXT NOT NULL DEFAULT '',
+        status        TEXT NOT NULL DEFAULT 'to_do' CHECK (status IN
+                          ('to_do', 'requested', 'removed', 'refused', 'relisted')),
+        requested_at  TEXT,
+        follow_up_at  TEXT,
+        notes_enc     BLOB,
+        created_at    TEXT NOT NULL
+    );
+    """,
 ]
 
 

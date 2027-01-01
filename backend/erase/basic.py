@@ -25,7 +25,7 @@ from ..crypto import Crypto
 from ..db import Database
 from ..paths import UnsafePath, check_file
 from ..recon import file_meta
-from . import browsers, local_fs, metadata_strip
+from . import browsers, files, local_fs, metadata_strip
 
 PREVIEW_TTL = timedelta(minutes=15)
 RECOVERY_NOTE = (
@@ -65,13 +65,13 @@ def _summary(items: list[local_fs.PlannedItem]) -> dict:
     }
 
 
-def _phrase(kind: str, files: int) -> str:
-    verb = "ERASE" if kind == "local" else "STRIP"
+def _phrase(kind: str, files: int, verb: str | None = None) -> str:
+    verb = verb or ("ERASE" if kind == "local" else "STRIP")
     return f"{verb} {files} FILE{'S' if files != 1 else ''}"
 
 
-def _save_job(conn, crypto, clock, user, kind, plan, summary) -> int:
-    phrase = _phrase(kind, summary["files"])
+def _save_job(conn, crypto, clock, user, kind, plan, summary, verb=None) -> int:
+    phrase = _phrase(kind, summary["files"], verb)
     return conn.execute(
         "INSERT INTO erase_job (subject_id, kind, plan_enc, summary_json, confirm_phrase,"
         " created_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -145,6 +145,44 @@ def preview_local(
             job_id=job_id,
             kind="local",
             files=summary["files"],
+        )
+    return job_view(db, crypto, clock, user, job_id)
+
+
+def preview_files(
+    db: Database,
+    crypto: Crypto,
+    clock: Clock,
+    env: browsers.LocalEnv,
+    user,
+    paths: list[str],
+    overwrite: bool,
+) -> dict:
+    """Full Erase: selected files and folders."""
+    try:
+        items, problems, warnings = files.plan(paths, env)
+    except local_fs.UnsafeTarget as exc:
+        raise EraseRefused(422, str(exc)) from exc
+    summary = _summary(items)
+    summary.update(
+        problems=problems,
+        warnings=warnings,
+        overwrite=overwrite,
+        note=files.SSD_WARNING,
+        source="selected",
+    )
+    plan = {"items": [it.to_json() for it in items], "browsers": [], "overwrite": overwrite}
+    with db.transaction() as conn:
+        job_id = _save_job(conn, crypto, clock, user, "local", plan, summary, verb="DELETE")
+        audit.record(
+            conn,
+            clock,
+            user["email"],
+            "erase_previewed",
+            job_id=job_id,
+            kind="selected_files",
+            files=summary["files"],
+            overwrite=overwrite,
         )
     return job_view(db, crypto, clock, user, job_id)
 
@@ -358,11 +396,11 @@ def run(
         _backup(items, backup_dir)
 
     if row["kind"] == "local":
-        result, details = _run_local(items)
+        result, details = _run_local(items, bool(plan.get("overwrite")))
     else:
         result, details = _run_metadata(db, clock, items, plan.get("findings", {}), job_id)
     result["backup"] = req.backup
-    result["note"] = RECOVERY_NOTE
+    result["note"] = files.SSD_WARNING if plan.get("overwrite") is not None else RECOVERY_NOTE
     if backup_dir:
         details["backup_folder"] = str(backup_dir)
     status = "done" if result["ok"] else "partial" if result["changed"] else "failed"
@@ -398,11 +436,11 @@ def run(
     return job_view(db, crypto, clock, user, job_id)
 
 
-def _run_local(items: list[local_fs.PlannedItem]) -> tuple[dict, dict]:
+def _run_local(items: list[local_fs.PlannedItem], overwrite: bool = False) -> tuple[dict, dict]:
     res = local_fs.DeleteResult()
     for it in items:
         try:
-            local_fs.delete_item(it, res)
+            local_fs.delete_item(it, res, overwrite)
         except local_fs.UnsafeTarget as exc:
             res.failed.append(str(exc))
     remaining = local_fs.verify_gone(items)
@@ -411,6 +449,7 @@ def _run_local(items: list[local_fs.PlannedItem]) -> tuple[dict, dict]:
         "deleted_bytes": res.deleted_bytes,
         "failed": len(res.failed),
         "skipped_links": len(res.skipped_links),
+        "overwritten": res.overwritten_files,
         "remaining": remaining,
         "verified": True,
         "ok": remaining == 0 and not res.failed,

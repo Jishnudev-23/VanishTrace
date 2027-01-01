@@ -28,7 +28,7 @@ class UnsafeTarget(ValueError):
 @dataclass
 class PlannedItem:
     path: str
-    kind: str  # 'file' or 'dir_contents'
+    kind: str  # 'file', 'dir_contents' (empty a folder) or 'tree' (remove a folder)
     category: str  # history | cookies | cache | form_history | temp | metadata
     label: str  # e.g. "Chrome / Default"
     root: str  # the allowed root this item must stay inside
@@ -46,6 +46,7 @@ class DeleteResult:
     failed: list[str] = field(default_factory=list)  # in use or no permission
     skipped_links: list[str] = field(default_factory=list)
     remaining_files: int = 0  # found again by the check after deletion
+    overwritten_files: int = 0
 
 
 def _norm(p: Path) -> Path:
@@ -134,9 +135,32 @@ def measure(path: Path) -> tuple[int, int]:
     return files, size
 
 
-def _remove_file(p: Path, result: DeleteResult) -> None:
+OVERWRITE_CHUNK = 1024 * 1024
+
+
+def _overwrite(p: Path, size: int) -> None:
+    """One pass of random bytes, flushed to disk. Best effort only: on SSDs, flash memory,
+    copy-on-write file systems and synced folders the old data can survive elsewhere."""
+    with open(p, "r+b", buffering=0) as fh:
+        left = size
+        while left > 0:
+            n = min(OVERWRITE_CHUNK, left)
+            fh.write(os.urandom(n))
+            left -= n
+        os.fsync(fh.fileno())
+
+
+def _remove_file(p: Path, result: DeleteResult, overwrite: bool = False) -> None:
     try:
         size = p.stat().st_size
+        if overwrite and size:
+            try:
+                _overwrite(p, size)
+                result.overwritten_files += 1
+            except PermissionError:
+                os.chmod(p, stat.S_IWRITE)
+                _overwrite(p, size)
+                result.overwritten_files += 1
         try:
             os.remove(p)
         except PermissionError:
@@ -150,7 +174,7 @@ def _remove_file(p: Path, result: DeleteResult) -> None:
         result.failed.append(str(p))
 
 
-def delete_item(item: PlannedItem, result: DeleteResult) -> None:
+def delete_item(item: PlannedItem, result: DeleteResult, overwrite: bool = False) -> None:
     root = Path(item.root)
     path = Path(item.path)
     if not os.path.lexists(path):
@@ -161,7 +185,7 @@ def delete_item(item: PlannedItem, result: DeleteResult) -> None:
         if _is_link(path):
             result.skipped_links.append(str(path))
             return
-        _remove_file(path, result)
+        _remove_file(path, result, overwrite)
         return
 
     # dir_contents: delete files bottom-up, never entering, following or deleting links.
@@ -172,13 +196,13 @@ def delete_item(item: PlannedItem, result: DeleteResult) -> None:
         if kind == "link":
             result.skipped_links.append(str(p))
         elif kind == "file":
-            _remove_file(p, result)
+            _remove_file(p, result, overwrite)
         else:
             try:
                 p.rmdir()  # only succeeds when empty (a skipped link keeps its folder)
             except OSError:
                 pass
-    if item.category == "temp":
+    if item.category == "temp" or item.kind == "tree":
         try:
             path.rmdir()  # a temp folder itself can go once empty
         except OSError:

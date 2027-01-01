@@ -24,7 +24,8 @@ from .config import BIND_HOST, CONSENT_TTL_SECONDS, SESSION_TTL_SECONDS, Setting
 from .crypto import Crypto, load_or_create_data_key
 from .db import Database
 from .erase import basic as erase_basic
-from .erase import guides
+from .erase import brokers, device_guides, guides, self_delete
+from .erase import requests as erasure_requests
 from .erase.browsers import LocalEnv, find_profiles, running_browsers
 from .mailer import Mailer, MailerUnavailable, build_mailer
 from .recon import guided
@@ -91,6 +92,48 @@ class StepIn(BaseModel):
     done: bool
 
 
+class DraftIn(BaseModel):
+    law: str = Field(pattern=r"^(gdpr|dpdp|generic)$")
+    finding_id: int | None = None
+    organisation: str = Field(default="", max_length=200)
+    name: str = Field(default="", max_length=120)
+    identifiers: list[str] = Field(default_factory=list, max_length=20)
+
+
+class SaveRequestIn(BaseModel):
+    law: str = Field(pattern=r"^(gdpr|dpdp|generic)$")
+    finding_id: int | None = None
+    organisation: str = Field(min_length=1, max_length=200)
+    contact: str = Field(default="", max_length=300)
+    subject: str = Field(min_length=1, max_length=300)
+    body: str = Field(min_length=1, max_length=20000)
+
+
+class RequestStatusIn(BaseModel):
+    status: str = Field(pattern=r"^(draft|sent|replied|completed|refused|cannot_remove)$")
+    sent_on: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+class BrokerIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    url: str = Field(default="", max_length=300)
+
+
+class BrokerStatusIn(BaseModel):
+    status: str = Field(pattern=r"^(to_do|requested|removed|refused|relisted)$")
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class FilesPreviewIn(BaseModel):
+    paths: list[str] = Field(min_length=1, max_length=200)
+    overwrite: bool = False
+
+
+class SelfDeleteIn(BaseModel):
+    dry_run: bool = True
+    confirm_text: str = Field(default="", max_length=100)
+
+
 class ConfirmationIn(BaseModel):
     decision: str = Field(pattern=r"^(confirmed|rejected)$")
 
@@ -104,10 +147,18 @@ def create_app(
     http_factory: HttpFactory = default_http,
     inline_scans: bool = False,
     local_env: LocalEnv | None = None,
+    key_remover=None,
 ) -> FastAPI:
     settings = settings or Settings()
     clock = clock or Clock()
     mailer = mailer or build_mailer(settings)
+    if key_remover is None:
+        # Only a key VanishTrace loaded itself can be removed from the keyring.
+        key_remover = (
+            self_delete.default_key_remover
+            if crypto is None
+            else (lambda: "The key was supplied by the caller; nothing stored to delete.")
+        )
     crypto = crypto or Crypto(load_or_create_data_key())
     database = Database(settings.db_path)
     local_env = local_env or LocalEnv.from_system()
@@ -118,6 +169,7 @@ def create_app(
     app = FastAPI(title="VanishTrace", version="0.1.0")
     app.state.settings = settings
     app.state.db = database
+    app.state.wiped = False
 
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
     app.add_middleware(
@@ -133,6 +185,18 @@ def create_app(
         client = request.client.host if request.client else ""
         if client not in {"127.0.0.1", "::1", "testclient"}:
             return JSONResponse({"detail": "Local access only."}, status_code=403)
+        if app.state.wiped and request.url.path.startswith("/api/"):
+            if request.url.path == "/api/status":
+                return JSONResponse(
+                    {"wiped": True, "signed_in": False, "dev_mode": False, "consent_days": 7}
+                )
+            return JSONResponse(
+                {
+                    "detail": "VanishTrace's data was deleted. Close the app, or restart it to "
+                    "start fresh."
+                },
+                status_code=410,
+            )
         origin = request.headers.get("origin")
         if request.method in UNSAFE_METHODS and origin and origin not in settings.allowed_origins:
             return JSONResponse({"detail": "Cross-site request refused."}, status_code=403)
@@ -635,6 +699,154 @@ def create_app(
             guides.set_step(c, clock, user, "security", body.step, body.done)
         return {"step": body.step, "done": body.done}
 
+    # ---- Full Erase (Phase 5) ------------------------------------------------------------
+
+    def today():
+        return erasure_requests.today_of(clock)
+
+    @app.get("/api/full/laws")
+    def laws(user=Depends(require_user)):
+        return erasure_requests.law_options(today())
+
+    def finding_identifiers(c, user, finding_id) -> tuple[str, list[str]]:
+        row = erase_call(erase_basic._self_finding, c, user, finding_id)
+        value = crypto.decrypt(row["value_enc"])
+        detail = json.loads(crypto.decrypt(row["detail_enc"])) if row["detail_enc"] else {}
+        org = detail.get("site") or detail.get("domain") or detail.get("name") or value
+        ids = [f"{k}: {detail[k]}" for k in ("username", "url") if detail.get(k)]
+        if row["type"] == "breach":
+            ids.append(f"breach: {value}")
+        elif row["type"] in ("account", "commit_email") and not ids:
+            ids.append(value)
+        return str(org).split(":", 1)[0], ids
+
+    @app.post("/api/full/requests/draft")
+    def draft_request(body: DraftIn, user=Depends(require_user)):
+        org, ids = body.organisation, list(body.identifiers)
+        if body.finding_id:
+            with database.connect() as c:
+                f_org, f_ids = finding_identifiers(c, user, body.finding_id)
+            org = org or f_org
+            ids = ids + [i for i in f_ids if i not in ids]
+        subject, text, warnings = erasure_requests.draft_letter(
+            body.law, org, body.name, user["email"], ids, today()
+        )
+        return {"organisation": org, "subject": subject, "body": text, "warnings": warnings}
+
+    @app.post("/api/full/requests", status_code=201)
+    def save_request(body: SaveRequestIn, user=Depends(require_user)):
+        with database.transaction() as c:
+            if body.finding_id:
+                erase_call(erase_basic._self_finding, c, user, body.finding_id)
+            rid = erasure_requests.create(
+                c,
+                crypto,
+                clock,
+                user,
+                body.finding_id or 0,
+                body.organisation,
+                body.contact,
+                body.law,
+                body.subject,
+                body.body,
+            )
+            row = c.execute("SELECT * FROM erasure_request WHERE id = ?", (rid,)).fetchone()
+        return erasure_requests.describe(row, crypto, today())
+
+    @app.get("/api/full/requests")
+    def list_requests(user=Depends(require_user), c: sqlite3.Connection = Depends(conn)):
+        rows = c.execute(
+            "SELECT * FROM erasure_request WHERE subject_id = ? ORDER BY id DESC", (user["id"],)
+        ).fetchall()
+        return [erasure_requests.describe(r, crypto, today()) for r in rows]
+
+    @app.post("/api/full/requests/{request_id}/status")
+    def request_status(request_id: int, body: RequestStatusIn, user=Depends(require_user)):
+        from datetime import date as _date
+
+        with database.transaction() as c:
+            row = c.execute(
+                "SELECT * FROM erasure_request WHERE id = ? AND subject_id = ?",
+                (request_id, user["id"]),
+            ).fetchone()
+            if row is None:
+                raise HTTPException(404, "No such request.")
+            sent_on = _date.fromisoformat(body.sent_on) if body.sent_on else None
+            erasure_requests.update_status(c, clock, user, row, body.status, sent_on)
+            row = c.execute("SELECT * FROM erasure_request WHERE id = ?", (request_id,)).fetchone()
+        return erasure_requests.describe(row, crypto, today())
+
+    @app.get("/api/full/brokers")
+    def list_brokers(user=Depends(require_user), c: sqlite3.Connection = Depends(conn)):
+        rows = c.execute(
+            "SELECT * FROM broker_optout WHERE subject_id = ? ORDER BY id", (user["id"],)
+        ).fetchall()
+        return [brokers.describe(r, crypto, today()) for r in rows]
+
+    @app.post("/api/full/brokers", status_code=201)
+    def add_broker(body: BrokerIn, user=Depends(require_user)):
+        with database.transaction() as c:
+            try:
+                bid = brokers.add(c, clock, user, body.name, body.url)
+            except brokers.BrokerError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            row = c.execute("SELECT * FROM broker_optout WHERE id = ?", (bid,)).fetchone()
+        return brokers.describe(row, crypto, today())
+
+    @app.post("/api/full/brokers/{broker_id}/status")
+    def broker_status(broker_id: int, body: BrokerStatusIn, user=Depends(require_user)):
+        with database.transaction() as c:
+            row = c.execute(
+                "SELECT * FROM broker_optout WHERE id = ? AND subject_id = ?",
+                (broker_id, user["id"]),
+            ).fetchone()
+            if row is None:
+                raise HTTPException(404, "No such broker entry.")
+            brokers.set_status(c, crypto, clock, user, row, body.status, body.notes)
+            row = c.execute("SELECT * FROM broker_optout WHERE id = ?", (broker_id,)).fetchone()
+        return brokers.describe(row, crypto, today())
+
+    @app.post("/api/full/files/preview", status_code=201)
+    def files_preview(body: FilesPreviewIn, user=Depends(require_user)):
+        return erase_call(
+            erase_basic.preview_files,
+            database,
+            crypto,
+            clock,
+            local_env,
+            user,
+            [p for p in body.paths if p.strip()],
+            body.overwrite,
+        )
+
+    @app.get("/api/full/devices")
+    def devices(user=Depends(require_user)):
+        return {"before": device_guides.BEFORE_ANY_WIPE, "guides": device_guides.GUIDES}
+
+    @app.get("/api/full/self-delete")
+    def self_delete_preview(user=Depends(require_user)):
+        return self_delete.preview(settings)
+
+    @app.post("/api/full/self-delete")
+    def self_delete_run(body: SelfDeleteIn, request: Request):
+        # Signed-in check without a request-long database connection: the database file
+        # must not be held open while it is deleted.
+        with database.connect() as c:
+            user = sessions.lookup(c, crypto, clock, request.cookies.get(COOKIE))
+            if user is None:
+                raise HTTPException(401, "Sign in with your email first.")
+            email = user["email"]
+            if body.dry_run or body.confirm_text != self_delete.PHRASE:
+                audit.record(c, clock, email, "self_delete_dry_run")
+        if body.dry_run:
+            return {"dry_run": True, **self_delete.preview(settings)}
+        if body.confirm_text != self_delete.PHRASE:
+            raise HTTPException(400, f"Type the phrase exactly: {self_delete.PHRASE}")
+        result = self_delete.run(settings, key_remover)
+        if result["ok"]:
+            app.state.wiped = True
+        return {"dry_run": False, **result}
+
     dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
     if dist.is_dir():
         app.mount("/", StaticFiles(directory=dist, html=True), name="dashboard")
@@ -671,5 +883,5 @@ def run() -> None:
             temp=root / "Temp",
             processes=set,  # the real browsers on this PC are irrelevant to the test computer
         )
-        print(f"Vanish Erase is using the TEST computer at {root}")  # noqa: T201
+        print(f"Vanish Erase is using the TEST computer at {root}", flush=True)  # noqa: T201
     uvicorn.run(create_app(settings, local_env=local_env), host=BIND_HOST, port=settings.port)

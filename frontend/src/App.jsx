@@ -321,6 +321,7 @@ export default function App() {
   const [consents, setConsents] = useState([]);
   const [audit, setAudit] = useState(null);
   const [selectedScan, setSelectedScan] = useState(null);
+  const [wiped, setWiped] = useState(null);
   const [notice, setNotice] = useState(null);
 
   const reload = useCallback(async () => {
@@ -352,6 +353,24 @@ export default function App() {
     }
     reload();
   };
+
+  if (wiped || status?.wiped) {
+    const w = wiped || {};
+    return (
+      <main>
+        <section className="panel narrow">
+          <h2>VanishTrace's data is deleted</h2>
+          <p>
+            The database, audit log, outbox and backups were removed
+            {w.remaining === 0 ? " and checked." : "."}
+          </p>
+          {w.key && <p className="small">{w.key}</p>}
+          {w.note && <p className="muted small">{w.note}</p>}
+          <p className="muted small">You can close this window. Restarting the app starts fresh.</p>
+        </section>
+      </main>
+    );
+  }
 
   if (!status) return <div className="loading">Connecting to the local service…</div>;
 
@@ -423,7 +442,7 @@ export default function App() {
                 setNotice={setNotice}
               />
             )}
-            {tab === "erase" && <Erase setNotice={setNotice} />}
+            {tab === "erase" && <Erase setNotice={setNotice} onWiped={setWiped} />}
             {tab === "audit" && <AuditLog audit={audit} />}
           </>
         )}

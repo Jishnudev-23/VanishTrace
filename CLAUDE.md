@@ -4,7 +4,7 @@
 Local-first digital footprint finder and eraser. Plan: VANISHTRACE_PLAN.md.
 
 ## Current phase
-Phase 4: Vanish Erase (basic), finished. Phase 5 waits for the user's OK. Update this line at the start of each phase.
+Phase 5: Full Erase, finished. Phase 6 waits for the user's OK. Update this line at the start of each phase.
 
 ## Non-negotiable rules
 - Build one phase at a time. Run the tests, show the result, then wait for the user's OK.
@@ -39,6 +39,12 @@ Phase 4: Vanish Erase (basic), finished. Phase 5 waits for the user's OK. Update
 - Manual erase testing uses VT_DEV_MODE=1 + VT_TEST_COMPUTER (tools/make_test_computer.py).
   Never run a real erase against this PC's real profiles.
 - Account checklist completion sets 'pending', never 'erased'.
+- Legal facts (checked 2027-01-01): GDPR Art. 17, Art. 12(3) one month (+2). DPDP Rules
+  notified 14 Nov 2025 per PIB (some say 13 Nov); rights apply after 18 months; replies within
+  90 days. The plan's date 13 May 2027 is used for the DPDP template.
+- No broker opt-out URLs are shipped (they go stale); users add their own, search link offered.
+- Python edits of files with non-ASCII text: always read/write with encoding="utf-8"
+  (this PC's default is cp1252).
 
 ## Commands
 - Tests: `.venv/Scripts/python -m pytest -q`
