@@ -310,6 +310,22 @@ MIGRATIONS: list[str] = [
         found_at      TEXT NOT NULL
     );
     """,
+    # 9: scheduled re-scans (a "Later" item of the plan)
+    """
+    CREATE TABLE IF NOT EXISTS rescan_schedule (
+        id             INTEGER PRIMARY KEY,
+        subject_id     INTEGER NOT NULL REFERENCES subject(id),
+        scan_id        INTEGER NOT NULL UNIQUE REFERENCES scan(id),   -- the original scan
+        interval_days  INTEGER NOT NULL CHECK (interval_days BETWEEN 7 AND 365),
+        next_run_at    TEXT NOT NULL,
+        last_run_at    TEXT,
+        last_scan_id   INTEGER REFERENCES scan(id),
+        last_result    TEXT,              -- counts only
+        paused         INTEGER NOT NULL DEFAULT 0,
+        pause_reason   TEXT,
+        created_at     TEXT NOT NULL
+    );
+    """,
 ]
 
 

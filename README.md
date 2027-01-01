@@ -163,6 +163,13 @@ a domain you prove you control with a DNS TXT record (`_vanishtrace.<domain>`), 
 before every scan, or on a reserved test domain such as `demo.example.com` (mock data). Staff
 are never profiled: personal names and addresses are masked before anything is stored.
 
+## Scheduled re-scans
+
+On a scan's page, turn on a re-scan every 7, 14, 30 or 90 days. Each run uses the same scope
+and the same consent check as "Re-scan and check"; a target's schedule pauses when their
+consent ends. Schedules run while VanishTrace is running; a missed run happens once at the
+next start.
+
 ## Secure your devices (Addition E-lite)
 
 Devices tab: step-by-step help for your own Google, Apple and Microsoft devices (review

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { VerificationSummary } from "./Report.jsx";
 import { IdentityGraph, RiskBadge, RiskReasons, RiskSummary } from "./Risk.jsx";
+import ScheduleBox from "./Schedule.jsx";
 
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString() : "—");
 const SOURCE_LABELS = {
@@ -199,6 +200,7 @@ export default function Findings({ selected, setSelected, setNotice }) {
                 </button>
               )}
             </h2>
+            <ScheduleBox key={scan.rescan_of || scan.id} scan={scan} setNotice={setNotice} />
             {scan.mock && (
               <p className="notice warn">
                 This scan used mock data for network sources (dev-verified account). These are

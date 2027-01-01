@@ -45,6 +45,7 @@ from .reports import service as reports
 from .scoring import risk as risk_mod
 from .scoring import service as scoring
 from .verify import report as report_mod
+from .verify import schedule as rescan_schedule
 
 COOKIE = "vt_session"
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -97,6 +98,15 @@ class RunIn(BaseModel):
     confirm_text: str = Field(default="", max_length=100)
     backup: str | None = Field(default=None, pattern=r"^(copy|skip)$")
     backup_acknowledged: bool = False
+
+
+class ScheduleIn(BaseModel):
+    scan_id: int
+    interval_days: int
+
+
+class SchedulePauseIn(BaseModel):
+    paused: bool
 
 
 class StepIn(BaseModel):
@@ -584,6 +594,50 @@ def create_app(
             )
         runner.start(new_id)
         return {"scan_id": new_id, "rescan_of": rescan_of, "status": "queued"}
+
+    # ---- Scheduled re-scans (a "Later" item) ----------------------------------------------
+    # Each run goes through start_existing_scope, so the gate checks consent every time.
+
+    def scheduled_start(user, scan_id: int) -> dict:
+        return start_existing_scope(user, scan_id=scan_id)
+
+    app.state.scheduler = rescan_schedule.Scheduler(
+        database, clock, scheduled_start, enabled=lambda: not app.state.wiped
+    )
+
+    @app.get("/api/schedules")
+    def schedules_list(user=Depends(require_user), c: sqlite3.Connection = Depends(conn)):
+        return {
+            "schedules": rescan_schedule.list_for(c, user),
+            "intervals": list(rescan_schedule.INTERVALS),
+        }
+
+    @app.post("/api/schedules", status_code=201)
+    def schedules_set(body: ScheduleIn, user=Depends(require_user)):
+        try:
+            with database.transaction() as c:
+                return rescan_schedule.set_schedule(
+                    c, clock, user, body.scan_id, body.interval_days
+                )
+        except rescan_schedule.ScheduleError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/schedules/{schedule_id}/pause")
+    def schedules_pause(schedule_id: int, body: SchedulePauseIn, user=Depends(require_user)):
+        try:
+            with database.transaction() as c:
+                return rescan_schedule.pause(c, clock, user, schedule_id, body.paused)
+        except rescan_schedule.ScheduleError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.delete("/api/schedules/{schedule_id}")
+    def schedules_delete(schedule_id: int, user=Depends(require_user)):
+        try:
+            with database.transaction() as c:
+                rescan_schedule.delete(c, clock, user, schedule_id)
+        except rescan_schedule.ScheduleError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        return {"deleted": schedule_id}
 
     @app.post("/api/scans/{scan_id}/rescan", status_code=201)
     def rescan(scan_id: int, user=Depends(require_user)):
@@ -1378,4 +1432,6 @@ def run() -> None:
             processes=set,  # the real browsers on this PC are irrelevant to the test computer
         )
         print(f"Vanish Erase is using the TEST computer at {root}", flush=True)  # noqa: T201
-    uvicorn.run(create_app(settings, local_env=local_env), host=BIND_HOST, port=settings.port)
+    app = create_app(settings, local_env=local_env)
+    app.state.scheduler.start_background()  # schedules run while VanishTrace is running
+    uvicorn.run(app, host=BIND_HOST, port=settings.port)

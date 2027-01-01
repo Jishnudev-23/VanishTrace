@@ -4,7 +4,7 @@
 Local-first digital footprint finder and eraser. Plan: VANISHTRACE_PLAN.md.
 
 ## Current phase
-Plan V2 finished: Additions D (pushed e691e9a) and E-lite done; E-lite waits for the user's OK. Plan: VANISHTRACE_PLAN_V2.md. Update this line at the start of each phase.
+Later item: scheduled re-scans, finished; waits for the user's OK (plan V2 pushed f5a809d). Plan: VANISHTRACE_PLAN_V2.md. Update this line at the start of each phase.
 
 ## Non-negotiable rules
 - Build one phase at a time. Run the tests, show the result, then wait for the user's OK.
@@ -64,6 +64,8 @@ Plan V2 finished: Additions D (pushed e691e9a) and E-lite done; E-lite waits for
 - Addition E as written is not buildable (no official device/location APIs; conflicts with
   rule 4). User chose E-lite: guidance and links to each platform's own pages only; store only
   ticked step ids; never add a route that takes or returns device data.
+- Scheduled re-scans (backend/verify/schedule.py) only call start_existing_scope (gate every
+  run); any refusal pauses, only 409 retries. Run while the app runs; one catch-up, no burst.
 - No broker opt-out URLs are shipped (they go stale); users add their own, search link offered.
 - Python edits of files with non-ASCII text: always read/write with encoding="utf-8"
   (this PC's default is cp1252).

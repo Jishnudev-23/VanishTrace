@@ -64,6 +64,10 @@ export const api = {
   selfDeletePreview: () => call("GET", "/api/full/self-delete"),
   selfDelete: (body) => call("POST", "/api/full/self-delete", body),
   rescan: (id) => call("POST", `/api/scans/${id}/rescan`),
+  schedules: () => call("GET", "/api/schedules"),
+  setSchedule: (scanId, days) => call("POST", "/api/schedules", { scan_id: scanId, interval_days: days }),
+  pauseSchedule: (id, paused) => call("POST", `/api/schedules/${id}/pause`, { paused }),
+  deleteSchedule: (id) => call("DELETE", `/api/schedules/${id}`),
   assistantStatus: () => call("GET", "/api/assistant/status"),
   assistantChat: (message, history, style, use_cloud = false) =>
     call("POST", "/api/assistant/chat", { message, history, style, use_cloud }),
