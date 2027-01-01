@@ -1,7 +1,7 @@
 # VanishTrace
 
 A local-first tool that finds a person's digital footprint, helps erase it, and checks what is
-left. See `VANISHTRACE_PLAN.md` for the full plan. **Status: Phases 1-7 and Addition A finished.**
+left. See `VANISHTRACE_PLAN.md` for the full plan. **Status: all phases (1-7) and Additions A and B finished.**
 
 The app listens on 127.0.0.1 only. It never claims "zero trace", and a finding cannot be marked
 erased unless a verified action backs it.
@@ -145,6 +145,16 @@ first installed local model)
 and `VT_OLLAMA_URL` (default `http://127.0.0.1:11434`; only addresses on this computer are
 accepted).
 
+## Reports (Addition B)
+
+Report tab > Reports: create a **trace report** (what was found) or an **erase report** (what
+was removed) for a case. Each report is one stored snapshot; the simple and the technical
+version, as PDF or HTML, are all made from it, so their counts and statuses always match.
+Personal identifiers are partly hidden. Downloads show a personal-data warning first, and
+reports can be deleted. A report about a target can only be sent to the email that gave
+consent. An optional plain-language explanation from the local assistant is kept only if it
+contains no numbers.
+
 ### Try it safely on a test computer
 
 ```powershell
@@ -200,6 +210,7 @@ backend/
   erase/     basic.py (preview/run), browsers.py, local_fs.py, metadata_strip.py, guides.py,
              requests.py, brokers.py, files.py, device_guides.py, self_delete.py
   verify/    rescan.py (compare and verify), report.py
+  reports/   snapshot.py, render_html.py, render_pdf.py, service.py
   assistant/ llm.py (local and cloud clients), tools.py, chat.py, redact.py, cloud_optin.py
 frontend/    React (Vite) dashboard
 tools/       make_test_computer.py, forensic/plant_markers.py, forensic/search_markers.py

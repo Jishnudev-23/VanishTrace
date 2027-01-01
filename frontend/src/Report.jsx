@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
+import Reports from "./Reports.jsx";
 
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString() : "—");
 
@@ -257,6 +258,8 @@ export default function Report({ setNotice }) {
             )}
             <ForensicImport onDone={load} setNotice={setNotice} />
           </section>
+
+          <Reports caseId={id} setNotice={setNotice} />
 
           <section className="panel">
             <h2>Limits of this report</h2>

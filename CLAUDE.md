@@ -4,7 +4,7 @@
 Local-first digital footprint finder and eraser. Plan: VANISHTRACE_PLAN.md.
 
 ## Current phase
-Addition A: assistant extensions, finished. Addition B waits for the user's OK. Update this line at the start of each phase.
+All phases and Additions A and B finished (2027-01-02). Open: the user's VM forensic run, a real cloud test. Update this line at the start of each phase.
 
 ## Non-negotiable rules
 - Build one phase at a time. Run the tests, show the result, then wait for the user's OK.
@@ -56,6 +56,9 @@ Addition A: assistant extensions, finished. Addition B waits for the user's OK. 
   current notice acknowledged, and per chat; everything sent goes through
   assistant/redact.RedactingLLM. start_scan may only re-run an existing scope or an active
   consent's exact scope, never add identifiers; one per message.
+- Reports: one encrypted snapshot per report; every version/format renders from it. Keep the
+  counts box wording in reports/common.py identical for both versions, and the status right
+  after the F<id> reference. AI text only as a digit-free explanation from the local model.
 - No broker opt-out URLs are shipped (they go stale); users add their own, search link offered.
 - Python edits of files with non-ASCII text: always read/write with encoding="utf-8"
   (this PC's default is cp1252).

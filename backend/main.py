@@ -11,6 +11,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.responses import Response as RawResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -36,6 +37,7 @@ from .mailer import Mailer, MailerUnavailable, build_mailer
 from .recon import guided
 from .recon.base import Plugin
 from .recon.runner import HttpFactory, ScanRunner, default_http
+from .reports import service as reports
 from .scoring import risk as risk_mod
 from .scoring import service as scoring
 from .verify import report as report_mod
@@ -152,6 +154,17 @@ class CloudSettingIn(BaseModel):
     notice_version: str | None = Field(default=None, max_length=40)
 
 
+class ReportIn(BaseModel):
+    scan_id: int
+    kind: str = Field(pattern=r"^(trace|erase)$")
+    explain: bool = False  # optional explanation written by the local assistant
+
+
+class ShareIn(BaseModel):
+    recipient: str = Field(max_length=254)
+    confirm: bool = False
+
+
 class ConfirmationIn(BaseModel):
     decision: str = Field(pattern=r"^(confirmed|rejected)$")
 
@@ -246,9 +259,9 @@ def create_app(
             raise HTTPException(401, "Sign in with your email first.")
         return user
 
-    def send(to: str, subject: str, body: str) -> None:
+    def send(to: str, subject: str, body: str, attachments=()) -> None:
         try:
-            mailer.send(to, subject, body)
+            mailer.send(to, subject, body, attachments)
         except MailerUnavailable as exc:
             raise HTTPException(503, str(exc)) from exc
 
@@ -1120,6 +1133,79 @@ def create_app(
             "model": status["model"],
             "cloud": body.use_cloud,
         }
+
+    # ---- Reports (Addition B) ------------------------------------------------------------
+
+    def report_call(fn, *args):
+        try:
+            return fn(*args)
+        except reports.ReportError as exc:
+            raise HTTPException(exc.status, exc.message) from exc
+
+    @app.get("/api/reports")
+    def list_reports(user=Depends(require_user), c: sqlite3.Connection = Depends(conn)):
+        rows = c.execute(
+            "SELECT * FROM report WHERE subject_id = ? ORDER BY id DESC", (user["id"],)
+        ).fetchall()
+        return {
+            "warning": reports.EXPORT_WARNING,
+            "reports": [reports.describe(c, crypto, r) for r in rows],
+        }
+
+    @app.post("/api/reports", status_code=201)
+    def create_report(body: ReportIn, user=Depends(require_user)):
+        with database.transaction() as c:
+            # Explanations use only the local model: report data never goes to the cloud.
+            return report_call(
+                reports.create, c, crypto, clock, user, body.scan_id, body.kind, llm, body.explain
+            )
+
+    @app.get("/api/reports/{report_id}/{version}.{fmt}")
+    def export_report(
+        report_id: int, version: str, fmt: str, acknowledge: int = 0, user=Depends(require_user)
+    ):
+        if version not in ("simple", "technical"):
+            raise HTTPException(404, "Version must be simple or technical.")
+        if acknowledge != 1:
+            # The dashboard shows the warning and then asks again with acknowledge=1.
+            raise HTTPException(428, reports.EXPORT_WARNING)
+        with database.transaction() as c:
+            data, media, filename = report_call(
+                reports.export, c, crypto, clock, user, report_id, version, fmt
+            )
+        return RawResponse(
+            data,
+            media_type=media,
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+            },
+        )
+
+    @app.post("/api/reports/{report_id}/share")
+    def share_report(report_id: int, body: ShareIn, user=Depends(require_user)):
+        if not body.confirm:
+            raise HTTPException(400, "Confirm sending the report.")
+        with database.transaction() as c:
+            to, attachments = report_call(
+                reports.share_target, c, crypto, clock, user, report_id, body.recipient
+            )
+            send(
+                to,
+                "Your VanishTrace report",
+                f"{user['email']} ran a VanishTrace check of your digital footprint with your "
+                "consent. The report is attached in a simple and a technical version.\n\n"
+                "It contains personal data about you. If you did not expect this email, you can "
+                "ignore it.",
+                attachments,
+            )
+        return {"sent_to": to}
+
+    @app.delete("/api/reports/{report_id}")
+    def delete_report(report_id: int, user=Depends(require_user)):
+        with database.transaction() as c:
+            report_call(reports.delete, c, clock, user, report_id)
+        return {"deleted": report_id}
 
     dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
     if dist.is_dir():

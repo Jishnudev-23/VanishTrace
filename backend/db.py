@@ -262,6 +262,18 @@ MIGRATIONS: list[str] = [
         changed_at      TEXT NOT NULL
     );
     """,
+    # 7: Addition B (reports). One snapshot per report; every version is rendered from it.
+    """
+    CREATE TABLE IF NOT EXISTS report (
+        id            INTEGER PRIMARY KEY,
+        subject_id    INTEGER NOT NULL REFERENCES subject(id),
+        scan_id       INTEGER NOT NULL REFERENCES scan(id),
+        kind          TEXT NOT NULL CHECK (kind IN ('trace', 'erase')),
+        created_at    TEXT NOT NULL,
+        snapshot_enc  BLOB NOT NULL,      -- personal data: encrypted
+        shared_at     TEXT
+    );
+    """,
 ]
 
 

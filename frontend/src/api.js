@@ -67,6 +67,11 @@ export const api = {
   assistantStatus: () => call("GET", "/api/assistant/status"),
   assistantChat: (message, history, style, use_cloud = false) =>
     call("POST", "/api/assistant/chat", { message, history, style, use_cloud }),
+  reports: () => call("GET", "/api/reports"),
+  createReport: (scan_id, kind, explain) => call("POST", "/api/reports", { scan_id, kind, explain }),
+  shareReport: (id, recipient) =>
+    call("POST", `/api/reports/${id}/share`, { recipient, confirm: true }),
+  deleteReport: (id) => call("DELETE", `/api/reports/${id}`),
   assistantCloud: (enabled, notice_version) =>
     call("POST", "/api/assistant/cloud", { enabled, notice_version }),
   cases: () => call("GET", "/api/verify/cases"),
