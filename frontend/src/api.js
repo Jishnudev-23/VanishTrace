@@ -63,4 +63,18 @@ export const api = {
   devices: () => call("GET", "/api/full/devices"),
   selfDeletePreview: () => call("GET", "/api/full/self-delete"),
   selfDelete: (body) => call("POST", "/api/full/self-delete", body),
+  rescan: (id) => call("POST", `/api/scans/${id}/rescan`),
+  cases: () => call("GET", "/api/verify/cases"),
+  report: (id) => call("GET", `/api/verify/report/${id}`),
+  importForensic: async (text) => {
+    const res = await fetch("/api/verify/forensic", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: text,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(res.status, data.detail || "Import failed", data.reason);
+    return data;
+  },
 };

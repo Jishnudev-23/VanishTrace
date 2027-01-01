@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
+import { VerificationSummary } from "./Report.jsx";
 import { IdentityGraph, RiskBadge, RiskReasons, RiskSummary } from "./Risk.jsx";
 
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString() : "—");
@@ -46,6 +47,8 @@ function FindingRow({ f, onDecide }) {
         <td className="value">
           {f.value}
           {f.is_mock && <span className="tag dev">mock</span>}
+          {f.returned_at && <span className="tag expired">returned</span>}
+          {f.status !== "found" && <span className={`tag ${f.status}`}>{f.status.replace("_", " ")}</span>}
         </td>
         <td>{Math.round(f.confidence * 100)}%</td>
         <td>{f.evidence_date || "—"}</td>
@@ -179,6 +182,22 @@ export default function Findings({ selected, setSelected, setNotice }) {
           <section className="panel">
             <h2>
               Scan #{scan.id} sources <span className={`tag ${scan.status}`}>{scan.status}</span>
+              {scan.rescan_of && <span className="muted small"> re-scan of #{scan.rescan_of}</span>}
+              {!RUNNING.has(scan.status) && (
+                <button
+                  className="secondary right"
+                  onClick={async () => {
+                    try {
+                      const r = await api.rescan(scan.id);
+                      setSelected(r.scan_id);
+                    } catch (e) {
+                      setNotice({ kind: "error", text: e.message, reason: e.reason });
+                    }
+                  }}
+                >
+                  Re-scan and check
+                </button>
+              )}
             </h2>
             {scan.mock && (
               <p className="notice warn">
@@ -211,6 +230,7 @@ export default function Findings({ selected, setSelected, setNotice }) {
             </table>
           </section>
 
+          {!RUNNING.has(scan.status) && <VerificationSummary v={scan.verification} />}
           {!RUNNING.has(scan.status) && <RiskSummary summary={scan.risk_summary} />}
 
           <section className="panel">

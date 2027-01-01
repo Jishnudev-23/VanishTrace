@@ -231,6 +231,28 @@ MIGRATIONS: list[str] = [
         created_at    TEXT NOT NULL
     );
     """,
+    # 5: Phase 6 (Verification)
+    """
+    ALTER TABLE scan ADD COLUMN rescan_of INTEGER REFERENCES scan(id);
+    ALTER TABLE finding ADD COLUMN returned_at TEXT;   -- erased, then found again
+    CREATE TABLE IF NOT EXISTS verification (
+        id            INTEGER PRIMARY KEY,
+        scan_id       INTEGER NOT NULL REFERENCES scan(id),   -- the re-scan
+        base_scan_id  INTEGER NOT NULL REFERENCES scan(id),   -- the original scan
+        created_at    TEXT NOT NULL,
+        summary_json  TEXT NOT NULL,                          -- counts only
+        details_enc   BLOB                                    -- per finding, encrypted
+    );
+    CREATE TABLE IF NOT EXISTS forensic_run (
+        id            INTEGER PRIMARY KEY,
+        subject_id    INTEGER NOT NULL REFERENCES subject(id),
+        created_at    TEXT NOT NULL,
+        method        TEXT NOT NULL,
+        target_sha256 TEXT,
+        summary_json  TEXT NOT NULL,
+        results_enc   BLOB NOT NULL
+    );
+    """,
 ]
 
 

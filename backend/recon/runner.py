@@ -20,6 +20,7 @@ from ..clock import Clock, iso
 from ..crypto import Crypto
 from ..db import Database
 from ..scoring.service import score_scan
+from ..verify.rescan import verify_rescan
 from .base import Plugin, ScanContext, ScanInputs, Skip, SourceError, clean_text
 from .file_meta import FileMetaPlugin
 from .github import GithubPlugin
@@ -105,13 +106,15 @@ class ScanRunner:
 
         try:
             score_scan(self.db, self.crypto, self.clock, scan_id, actor)
+            if scan["rescan_of"]:
+                verify_rescan(self.db, self.crypto, self.clock, scan_id, actor)
         except Exception as exc:  # noqa: BLE001 - a scoring bug must not leave the scan running
             with self.db.transaction() as conn:
                 audit.record(
                     conn,
                     self.clock,
                     actor,
-                    "scan_scoring_failed",
+                    "scan_analysis_failed",
                     scan_id=scan_id,
                     error=type(exc).__name__,
                 )

@@ -1,7 +1,7 @@
 # VanishTrace
 
 A local-first tool that finds a person's digital footprint, helps erase it, and checks what is
-left. See `VANISHTRACE_PLAN.md` for the full plan. **Status: Phase 5 (Full Erase) finished.**
+left. See `VANISHTRACE_PLAN.md` for the full plan. **Status: Phase 6 (Verification) finished.**
 
 The app listens on 127.0.0.1 only. It never claims "zero trace", and a finding cannot be marked
 erased unless a verified action backs it.
@@ -98,6 +98,18 @@ Erase tab, "Full Erase": everything in Vanish Erase, plus:
 - **Delete VanishTrace's own data**: the database (including the audit log), outbox,
   backups and the data key in the OS keyring. Typed phrase: DELETE MY VANISHTRACE DATA.
 
+## Verification (Phase 6)
+
+- **Re-scan and check** (Findings tab) runs the same scope again, through the consent gate,
+  and compares. A deletion you asked for becomes "erased" only when a source that ran cleanly
+  with real data no longer finds it. Anything erased that comes back is flagged "returned".
+  Mailbox accounts cannot be checked this way, and breach records are permanent.
+- **Report** tab: before and after counts, verified erasures with their evidence, pending
+  items with the reason, what cannot be removed, local erase jobs, erasure requests,
+  forensic results and the report's own limits. All numbers come from the database.
+- **Forensic test** on a VM: `tools/forensic/plant_markers.py` and
+  `tools/forensic/search_markers.py`, with Autopsy. See `docs/forensic-test.md`.
+
 ### Try it safely on a test computer
 
 ```powershell
@@ -150,9 +162,10 @@ backend/
   main.py    FastAPI app
   erase/     basic.py (preview/run), browsers.py, local_fs.py, metadata_strip.py, guides.py,
              requests.py, brokers.py, files.py, device_guides.py, self_delete.py
-  verify/ assistant/   later phases
+  verify/    rescan.py (compare and verify), report.py
+  assistant/ later phase
 frontend/    React (Vite) dashboard
-tools/       make_test_computer.py
+tools/       make_test_computer.py, forensic/plant_markers.py, forensic/search_markers.py
 tests/
 docs/reviews/phase-N.md
 ```

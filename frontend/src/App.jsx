@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "./api.js";
 import Erase from "./Erase.jsx";
 import Findings from "./Findings.jsx";
+import Report from "./Report.jsx";
 
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString() : "—");
 
@@ -416,6 +417,7 @@ export default function App() {
                 ["scan", "Scan"],
                 ["findings", "Findings"],
                 ["erase", "Erase"],
+                ["report", "Report"],
                 ["consent", "Consent"],
                 ["audit", "Audit log"],
               ].map(([id, label]) => (
@@ -443,6 +445,7 @@ export default function App() {
               />
             )}
             {tab === "erase" && <Erase setNotice={setNotice} onWiped={setWiped} />}
+            {tab === "report" && <Report setNotice={setNotice} />}
             {tab === "audit" && <AuditLog audit={audit} />}
           </>
         )}

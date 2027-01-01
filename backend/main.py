@@ -33,6 +33,7 @@ from .recon.base import Plugin
 from .recon.runner import HttpFactory, ScanRunner, default_http
 from .scoring import risk as risk_mod
 from .scoring import service as scoring
+from .verify import report as report_mod
 
 COOKIE = "vt_session"
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -423,20 +424,7 @@ def create_app(
                 raise HTTPException(422, str(exc)) from exc
             else:
                 rejected = None
-                scan_id = c.execute(
-                    "INSERT INTO scan (subject_id, consent_id, mode, scope_json, created_at,"
-                    " requested_by, inputs_json, mock) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        ok.subject_id,
-                        ok.consent_id,
-                        ok.mode,
-                        ok.scope.to_json(),
-                        iso(clock.now()),
-                        user["id"],
-                        json.dumps({"mbox_paths": mbox, "file_paths": files}),
-                        int(ok.dev_verified),
-                    ),
-                ).lastrowid
+                scan_id = insert_scan(c, ok, user, {"mbox_paths": mbox, "file_paths": files})
                 audit.record(
                     c,
                     clock,
@@ -462,6 +450,75 @@ def create_app(
             "dev_verified": ok.dev_verified,
         }
 
+    def insert_scan(c, ok, user, inputs: dict, rescan_of: int | None = None) -> int:
+        return c.execute(
+            "INSERT INTO scan (subject_id, consent_id, mode, scope_json, created_at,"
+            " requested_by, inputs_json, mock, rescan_of) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                ok.subject_id,
+                ok.consent_id,
+                ok.mode,
+                ok.scope.to_json(),
+                iso(clock.now()),
+                user["id"],
+                json.dumps(inputs),
+                int(ok.dev_verified),
+                rescan_of,
+            ),
+        ).lastrowid
+
+    @app.post("/api/scans/{scan_id}/rescan", status_code=201)
+    def rescan(scan_id: int, user=Depends(require_user)):
+        """Run the same scope again (through the gate: a target needs a still-valid consent)
+        and compare with the original scan."""
+        with database.transaction() as c:
+            row = owned_scan(c, scan_id, user)
+            root = owned_scan(c, row["rescan_of"], user) if row["rescan_of"] else row
+            if c.execute(
+                "SELECT 1 FROM scan WHERE rescan_of = ? AND status IN ('queued', 'running')",
+                (root["id"],),
+            ).fetchone():
+                raise HTTPException(409, "A re-scan of this scan is already running.")
+            scope = consent_mod.Scope.from_json(root["scope_json"])
+            inputs = json.loads(root["inputs_json"] or "{}")
+            req = ScanRequest(
+                root["mode"],
+                scope.email,
+                scope.usernames,
+                root["consent_id"],
+                bool(inputs.get("mbox_paths") or inputs.get("file_paths")),
+            )
+            try:
+                ok = authorize_scan(c, clock, user, req)
+            except ScanRejected as rej:
+                audit.record(
+                    c,
+                    clock,
+                    user["email"],
+                    "scan_rejected",
+                    reason=rej.reason,
+                    mode=root["mode"],
+                    rescan_of=root["id"],
+                )
+                rejected = rej
+            else:
+                rejected = None
+                new_id = insert_scan(c, ok, user, inputs, rescan_of=root["id"])
+                audit.record(
+                    c,
+                    clock,
+                    user["email"],
+                    "rescan_authorized",
+                    scan_id=new_id,
+                    rescan_of=root["id"],
+                )
+        if rejected is not None:
+            return JSONResponse(
+                {"reason": rejected.reason, "detail": rejected.message}, status_code=403
+            )
+        runner.start(new_id)
+        return {"scan_id": new_id, "rescan_of": root["id"], "status": "queued"}
+
     def owned_scan(c: sqlite3.Connection, scan_id: int, user) -> sqlite3.Row:
         row = c.execute(
             "SELECT * FROM scan WHERE id = ? AND requested_by = ?", (scan_id, user["id"])
@@ -483,6 +540,7 @@ def create_app(
             "email": scope.email,
             "usernames": list(scope.usernames),
             "consent_id": row["consent_id"],
+            "rescan_of": row["rescan_of"],
             "status": row["status"],
             "mock": bool(row["mock"]),
             "created_at": row["created_at"],
@@ -517,8 +575,22 @@ def create_app(
             "sources": [{**dict(s), "mock": bool(s["mock"])} for s in sources],
             "findings": [finding_out(f) for f in findings],
             "risk_summary": risk_mod.summary(inputs, scores),
+            "verification": verification_for(c, scan_id),
             "graph": graph.to_json(labels),
             "guided_queries": guided.queries(consent_mod.Scope.from_json(row["scope_json"])),
+        }
+
+    def verification_for(c: sqlite3.Connection, scan_id: int) -> dict | None:
+        v = c.execute(
+            "SELECT * FROM verification WHERE scan_id = ? ORDER BY id DESC LIMIT 1", (scan_id,)
+        ).fetchone()
+        if v is None:
+            return None
+        return {
+            "base_scan_id": v["base_scan_id"],
+            "created_at": v["created_at"],
+            "summary": json.loads(v["summary_json"]),
+            "details": json.loads(crypto.decrypt(v["details_enc"])) if v["details_enc"] else {},
         }
 
     def finding_out(f: sqlite3.Row) -> dict:
@@ -534,6 +606,7 @@ def create_app(
             "confirmation": f["confirmation"],
             "status": f["status"],
             "is_mock": bool(f["is_mock"]),
+            "returned_at": f["returned_at"],
             # Stored numbers, so reports read the same values the dashboard shows.
             "risk": f["risk"] if f["risk"] is None else int(f["risk"]),
             "risk_level": f["risk_level"],
@@ -846,6 +919,81 @@ def create_app(
         if result["ok"]:
             app.state.wiped = True
         return {"dry_run": False, **result}
+
+    # ---- Verification and report (Phase 6) ---------------------------------------------
+
+    @app.get("/api/verify/cases")
+    def cases(user=Depends(require_user), c: sqlite3.Connection = Depends(conn)):
+        rows = c.execute(
+            "SELECT * FROM scan WHERE requested_by = ? AND rescan_of IS NULL ORDER BY id DESC",
+            (user["id"],),
+        ).fetchall()
+        out = []
+        for r in rows:
+            n = c.execute("SELECT COUNT(*) FROM scan WHERE rescan_of = ?", (r["id"],)).fetchone()
+            out.append({**scan_summary(c, r), "rescans": n[0]})
+        return out
+
+    @app.get("/api/verify/report/{scan_id}")
+    def case_report(
+        scan_id: int, user=Depends(require_user), c: sqlite3.Connection = Depends(conn)
+    ):
+        try:
+            return report_mod.build(c, crypto, user, scan_id)
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.post("/api/verify/forensic", status_code=201)
+    async def import_forensic(request: Request):
+        raw = await request.body()
+        if len(raw) > 2_000_000:
+            raise HTTPException(413, "The results file is too large.")
+        try:
+            data = json.loads(raw)
+            clean = report_mod.validate_forensic(data)
+        except (ValueError, json.JSONDecodeError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+        with database.transaction() as c:
+            user = sessions.lookup(c, crypto, clock, request.cookies.get(COOKIE))
+            if user is None:
+                raise HTTPException(401, "Sign in with your email first.")
+            summary = {
+                "found": clean["found"],
+                "total": clean["total"],
+                "searched_at": clean["searched_at"],
+                "markers": [
+                    {k: m[k] for k in ("label", "erase_with", "found", "hits")}
+                    for m in clean["markers"]
+                ],
+            }
+            fid = c.execute(
+                "INSERT INTO forensic_run (subject_id, created_at, method, target_sha256,"
+                " summary_json, results_enc) VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    user["id"],
+                    iso(clock.now()),
+                    clean["method"],
+                    clean["target_sha256"],
+                    json.dumps(summary),
+                    crypto.encrypt(json.dumps(data)),
+                ),
+            ).lastrowid
+            audit.record(
+                c,
+                clock,
+                user["email"],
+                "forensic_imported",
+                forensic_id=fid,
+                found=clean["found"],
+                total=clean["total"],
+                method=clean["method"],
+            )
+        return {
+            "id": fid,
+            **summary,
+            "method": clean["method"],
+            "target_sha256": clean["target_sha256"],
+        }
 
     dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
     if dist.is_dir():

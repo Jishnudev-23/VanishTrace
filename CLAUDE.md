@@ -4,7 +4,7 @@
 Local-first digital footprint finder and eraser. Plan: VANISHTRACE_PLAN.md.
 
 ## Current phase
-Phase 5: Full Erase, finished. Phase 6 waits for the user's OK. Update this line at the start of each phase.
+Phase 6: Verification, finished. Phase 7 waits for the user's OK. Update this line at the start of each phase.
 
 ## Non-negotiable rules
 - Build one phase at a time. Run the tests, show the result, then wait for the user's OK.
@@ -42,6 +42,10 @@ Phase 5: Full Erase, finished. Phase 6 waits for the user's OK. Update this line
 - Legal facts (checked 2027-01-01): GDPR Art. 17, Art. 12(3) one month (+2). DPDP Rules
   notified 14 Nov 2025 per PIB (some say 13 Nov); rights apply after 18 months; replies within
   90 days. The plan's date 13 May 2027 is used for the DPDP template.
+- Re-scan verification (backend/verify/rescan.py): 'pending' -> 'erased' only when the same
+  source ran cleanly with real data and did not find it. Mailbox accounts: not checkable.
+  Breaches: permanent. Mock: never verified. Erased + found again -> 'found' + returned_at.
+- The real forensic VM run is a manual step for the user (docs/forensic-test.md).
 - No broker opt-out URLs are shipped (they go stale); users add their own, search link offered.
 - Python edits of files with non-ASCII text: always read/write with encoding="utf-8"
   (this PC's default is cp1252).
