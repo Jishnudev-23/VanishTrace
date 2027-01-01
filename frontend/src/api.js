@@ -1,0 +1,40 @@
+// Thin client for the local API. Errors carry the server's message and reason code.
+export class ApiError extends Error {
+  constructor(status, detail, reason) {
+    super(detail);
+    this.status = status;
+    this.reason = reason;
+  }
+}
+
+async function call(method, path, body) {
+  const res = await fetch(path, {
+    method,
+    credentials: "same-origin",
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = Array.isArray(data.detail)
+      ? "Check the fields and try again."
+      : data.detail || `Request failed (${res.status})`;
+    throw new ApiError(res.status, detail, data.reason);
+  }
+  return data;
+}
+
+export const api = {
+  status: () => call("GET", "/api/status"),
+  me: () => call("GET", "/api/me"),
+  requestCode: (email) => call("POST", "/api/auth/request-code", { email }),
+  verify: (email, code) => call("POST", "/api/auth/verify", { email, code }),
+  logout: () => call("POST", "/api/auth/logout"),
+  consents: () => call("GET", "/api/consents"),
+  requestConsent: (target_email, usernames) =>
+    call("POST", "/api/consents", { target_email, usernames }),
+  confirmConsent: (id, code) => call("POST", `/api/consents/${id}/confirm`, { code }),
+  revokeConsent: (id) => call("POST", `/api/consents/${id}/revoke`),
+  scan: (body) => call("POST", "/api/scans", body),
+  audit: () => call("GET", "/api/audit"),
+};

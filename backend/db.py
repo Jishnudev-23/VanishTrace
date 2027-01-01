@@ -1,0 +1,161 @@
+"""SQLite database: schema and connection helper.
+
+Some safety rules live in the schema itself, so no code path can skip them:
+- audit_log is append-only (UPDATE and DELETE are refused by triggers).
+- finding.status is one of the five allowed values.
+- A finding cannot become 'erased' unless a verified action backs it.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+FINDING_STATUSES = ("found", "pending", "erased", "refused", "cannot_remove")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS subject (
+    id            INTEGER PRIMARY KEY,
+    kind          TEXT NOT NULL CHECK (kind IN ('self', 'target')),
+    email         TEXT NOT NULL,
+    owner_id      INTEGER REFERENCES subject(id),   -- for a target: the user who asked
+    verified_at   TEXT,
+    verified_via  TEXT CHECK (verified_via IN ('email_otp', 'dev_outbox')),
+    created_at    TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS subject_self_email ON subject(email) WHERE kind = 'self';
+
+CREATE TABLE IF NOT EXISTS otp (
+    id          INTEGER PRIMARY KEY,
+    email       TEXT NOT NULL,
+    purpose     TEXT NOT NULL CHECK (purpose IN ('login', 'consent')),
+    ref_id      INTEGER,                 -- consent id for purpose 'consent'
+    code_hash   TEXT NOT NULL,
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL,
+    expires_at  TEXT NOT NULL,
+    used_at     TEXT
+);
+
+CREATE TABLE IF NOT EXISTS session (
+    token_hash  TEXT PRIMARY KEY,
+    subject_id  INTEGER NOT NULL REFERENCES subject(id),
+    created_at  TEXT NOT NULL,
+    expires_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS consent (
+    id            INTEGER PRIMARY KEY,
+    subject_id    INTEGER NOT NULL REFERENCES subject(id),   -- the target
+    requested_by  INTEGER NOT NULL REFERENCES subject(id),   -- the self user
+    scope_json    TEXT NOT NULL,       -- {"email": ..., "usernames": [...]}
+    scope_text    TEXT NOT NULL,       -- the plain-English list that was emailed
+    created_at    TEXT NOT NULL,
+    granted_at    TEXT,
+    expires_at    TEXT,
+    revoked_at    TEXT,
+    dev_outbox    INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS scan (
+    id          INTEGER PRIMARY KEY,
+    subject_id  INTEGER NOT NULL REFERENCES subject(id),
+    consent_id  INTEGER REFERENCES consent(id),
+    mode        TEXT NOT NULL CHECK (mode IN ('self', 'target')),
+    scope_json  TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'queued',
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS finding (
+    id          INTEGER PRIMARY KEY,
+    subject_id  INTEGER NOT NULL REFERENCES subject(id),
+    scan_id     INTEGER REFERENCES scan(id),
+    source      TEXT NOT NULL,
+    type        TEXT NOT NULL,
+    value_enc   BLOB NOT NULL,         -- encrypted with the data key
+    confidence  REAL NOT NULL CHECK (confidence BETWEEN 0 AND 1),
+    risk        REAL,
+    status      TEXT NOT NULL DEFAULT 'found'
+                CHECK (status IN ('found', 'pending', 'erased', 'refused', 'cannot_remove')),
+    found_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS action (
+    id           INTEGER PRIMARY KEY,
+    finding_id   INTEGER NOT NULL REFERENCES finding(id),
+    erase_type   TEXT NOT NULL CHECK (erase_type IN ('vanish', 'full')),
+    status       TEXT NOT NULL,
+    dry_run      INTEGER NOT NULL DEFAULT 1,
+    evidence     TEXT,
+    verified_at  TEXT,
+    date         TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id         INTEGER PRIMARY KEY,
+    ts         TEXT NOT NULL,
+    actor      TEXT NOT NULL,
+    event      TEXT NOT NULL,
+    detail     TEXT NOT NULL,
+    prev_hash  TEXT NOT NULL,
+    hash       TEXT NOT NULL
+);
+
+CREATE TRIGGER IF NOT EXISTS audit_log_no_update BEFORE UPDATE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS audit_log_no_delete BEFORE DELETE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS finding_erased_needs_verified_action
+BEFORE UPDATE OF status ON finding
+WHEN NEW.status = 'erased' AND NOT EXISTS (
+    SELECT 1 FROM action
+    WHERE finding_id = NEW.id AND dry_run = 0 AND verified_at IS NOT NULL
+)
+BEGIN SELECT RAISE(ABORT, 'a finding is erased only after a verified action'); END;
+
+CREATE TRIGGER IF NOT EXISTS finding_insert_not_erased
+BEFORE INSERT ON finding WHEN NEW.status = 'erased'
+BEGIN SELECT RAISE(ABORT, 'a finding is erased only after a verified action'); END;
+"""
+
+
+class Database:
+    def __init__(self, path: Path | str) -> None:
+        self.path = str(path)
+        if self.path != ":memory:":
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        with self.connect() as conn:
+            conn.executescript(SCHEMA)
+
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        # One connection per request. FastAPI may open it and use it on different worker
+        # threads, but never from two threads at once.
+        conn = sqlite3.connect(self.path, isolation_level=None, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute("PRAGMA busy_timeout = 5000")
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield conn
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            conn.execute("COMMIT")
+
+
+assert all(f"'{s}'" in SCHEMA for s in FINDING_STATUSES), "schema and FINDING_STATUSES differ"

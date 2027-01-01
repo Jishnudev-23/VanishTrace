@@ -1,0 +1,364 @@
+"""FastAPI app. Local-only: binds to 127.0.0.1 and accepts only local Host headers."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterator
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from . import audit
+from .auth import consent as consent_mod
+from .auth import otp, sessions
+from .auth.gate import ScanRejected, ScanRequest, authorize_scan
+from .clock import Clock, iso
+from .config import BIND_HOST, CONSENT_TTL_SECONDS, SESSION_TTL_SECONDS, Settings
+from .crypto import Crypto, load_or_create_data_key
+from .db import Database
+from .mailer import Mailer, MailerUnavailable, build_mailer
+
+COOKIE = "vt_session"
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+class EmailIn(BaseModel):
+    email: str = Field(max_length=254)
+
+
+class VerifyIn(BaseModel):
+    email: str = Field(max_length=254)
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class ConsentIn(BaseModel):
+    target_email: str = Field(max_length=254)
+    usernames: list[str] = Field(default_factory=list, max_length=50)
+
+
+class CodeIn(BaseModel):
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class ScanIn(BaseModel):
+    mode: str = Field(pattern=r"^(self|target)$")
+    email: str | None = Field(default=None, max_length=254)
+    usernames: list[str] = Field(default_factory=list, max_length=50)
+    consent_id: int | None = None
+
+
+def create_app(
+    settings: Settings | None = None,
+    clock: Clock | None = None,
+    mailer: Mailer | None = None,
+    crypto: Crypto | None = None,
+) -> FastAPI:
+    settings = settings or Settings()
+    clock = clock or Clock()
+    mailer = mailer or build_mailer(settings)
+    crypto = crypto or Crypto(load_or_create_data_key())
+    database = Database(settings.db_path)
+
+    app = FastAPI(title="VanishTrace", version="0.1.0")
+    app.state.settings = settings
+    app.state.db = database
+
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.allowed_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
+    )
+
+    @app.middleware("http")
+    async def local_only(request: Request, call_next):
+        client = request.client.host if request.client else ""
+        if client not in {"127.0.0.1", "::1", "testclient"}:
+            return JSONResponse({"detail": "Local access only."}, status_code=403)
+        origin = request.headers.get("origin")
+        if request.method in UNSAFE_METHODS and origin and origin not in settings.allowed_origins:
+            return JSONResponse({"detail": "Cross-site request refused."}, status_code=403)
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def conn() -> Iterator[sqlite3.Connection]:
+        with database.connect() as c:
+            yield c
+
+    def current_user(request: Request, c: sqlite3.Connection = Depends(conn)):
+        return sessions.lookup(c, crypto, clock, request.cookies.get(COOKIE))
+
+    def require_user(user=Depends(current_user)):
+        if user is None:
+            raise HTTPException(401, "Sign in with your email first.")
+        return user
+
+    def send(to: str, subject: str, body: str) -> None:
+        try:
+            mailer.send(to, subject, body)
+        except MailerUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    def email_or_422(raw: str) -> str:
+        try:
+            return otp.normalize_email(raw)
+        except otp.InvalidEmail as exc:
+            raise HTTPException(422, "That email address is not valid.") from exc
+
+    # ---- status -----------------------------------------------------------------------
+
+    @app.get("/api/status")
+    def status(user=Depends(current_user)):
+        return {
+            "dev_mode": mailer.is_dev,
+            "signed_in": user is not None,
+            "consent_days": CONSENT_TTL_SECONDS // 86400,
+        }
+
+    # ---- sign in (email OTP) ----------------------------------------------------------
+
+    @app.post("/api/auth/request-code")
+    def request_code(body: EmailIn):
+        email = email_or_422(body.email)
+        with database.transaction() as c:
+            try:
+                code = otp.issue(c, crypto, clock, email, "login")
+            except otp.TooManyRequests as exc:
+                raise HTTPException(429, str(exc)) from exc
+            audit.record(c, clock, email, "login_code_requested")
+            send(
+                email,
+                "Your VanishTrace sign-in code",
+                f"Your VanishTrace sign-in code is {code}.\n\n"
+                "It expires in 10 minutes. If you did not ask for it, ignore this email.",
+            )
+        return {"sent": True, "dev_outbox": mailer.is_dev}
+
+    @app.post("/api/auth/verify")
+    def verify(body: VerifyIn, response: Response):
+        email = email_or_422(body.email)
+        via = "dev_outbox" if mailer.is_dev else "email_otp"
+        with database.transaction() as c:
+            result = otp.check(c, crypto, clock, email, "login", body.code)
+            if result == otp.OK:
+                now = iso(clock.now())
+                row = c.execute(
+                    "SELECT id FROM subject WHERE kind = 'self' AND email = ?", (email,)
+                ).fetchone()
+                if row is None:
+                    subject_id = c.execute(
+                        "INSERT INTO subject (kind, email, verified_at, verified_via, created_at)"
+                        " VALUES ('self', ?, ?, ?, ?)",
+                        (email, now, via, now),
+                    ).lastrowid
+                else:
+                    subject_id = row["id"]
+                    c.execute(
+                        "UPDATE subject SET verified_at = ?, verified_via = ? WHERE id = ?",
+                        (now, via, subject_id),
+                    )
+                token = sessions.create(c, crypto, clock, subject_id)
+            audit.record(
+                c,
+                clock,
+                email,
+                "login_verified" if result == otp.OK else "login_failed",
+                result=result,
+            )
+        if result != otp.OK:
+            raise HTTPException(401, _otp_message(result))
+        response.set_cookie(
+            COOKIE,
+            token,
+            httponly=True,
+            samesite="strict",
+            max_age=SESSION_TTL_SECONDS,
+            secure=False,  # plain http on 127.0.0.1
+        )
+        return {"email": email, "verified_via": via}
+
+    @app.post("/api/auth/logout")
+    def logout(request: Request, response: Response):
+        with database.transaction() as c:
+            sessions.delete(c, crypto, request.cookies.get(COOKIE))
+        response.delete_cookie(COOKIE)
+        return {"signed_out": True}
+
+    @app.get("/api/me")
+    def me(user=Depends(require_user)):
+        return {
+            "id": user["id"],
+            "email": user["email"],
+            "verified_at": user["verified_at"],
+            "verified_via": user["verified_via"],
+        }
+
+    # ---- target consent ---------------------------------------------------------------
+
+    @app.get("/api/consents")
+    def list_consents(user=Depends(require_user), c: sqlite3.Connection = Depends(conn)):
+        rows = c.execute(
+            "SELECT * FROM consent WHERE requested_by = ? ORDER BY id DESC", (user["id"],)
+        ).fetchall()
+        return [consent_mod.describe(r, clock) for r in rows]
+
+    @app.post("/api/consents", status_code=201)
+    def request_consent(body: ConsentIn, user=Depends(require_user)):
+        target = email_or_422(body.target_email)
+        with database.transaction() as c:
+            try:
+                consent_id, scope, text = consent_mod.create_request(
+                    c, clock, user, target, body.usernames, mailer.is_dev
+                )
+                code = otp.issue(c, crypto, clock, target, "consent", consent_id)
+            except consent_mod.InvalidScope as exc:
+                raise HTTPException(422, str(exc)) from exc
+            except otp.TooManyRequests as exc:
+                raise HTTPException(429, str(exc)) from exc
+            audit.record(
+                c,
+                clock,
+                user["email"],
+                "consent_requested",
+                consent_id=consent_id,
+                target=scope.email,
+                usernames=list(scope.usernames),
+            )
+            send(
+                target,
+                "Someone asked to check your digital footprint",
+                f"{text}\n\nConsent code: {code}\n(The code expires in 10 minutes.)",
+            )
+            row = consent_mod.get_owned(c, consent_id, user["id"])
+        return consent_mod.describe(row, clock)
+
+    @app.post("/api/consents/{consent_id}/confirm")
+    def confirm_consent(consent_id: int, body: CodeIn, user=Depends(require_user)):
+        with database.transaction() as c:
+            row = consent_mod.get_owned(c, consent_id, user["id"])
+            if row is None:
+                raise HTTPException(404, "No such consent.")
+            if consent_mod.status(row, clock) != consent_mod.PENDING:
+                raise HTTPException(409, "This consent is not waiting for a code.")
+            scope = consent_mod.Scope.from_json(row["scope_json"])
+            result = otp.check(c, crypto, clock, scope.email, "consent", body.code, consent_id)
+            if result == otp.OK:
+                consent_mod.grant(c, clock, row, "dev_outbox" if row["dev_outbox"] else "email_otp")
+            audit.record(
+                c,
+                clock,
+                user["email"],
+                "consent_granted" if result == otp.OK else "consent_code_failed",
+                consent_id=consent_id,
+                result=result,
+            )
+            row = consent_mod.get_owned(c, consent_id, user["id"])
+        if result != otp.OK:
+            raise HTTPException(401, _otp_message(result))
+        return consent_mod.describe(row, clock)
+
+    @app.post("/api/consents/{consent_id}/revoke")
+    def revoke_consent(consent_id: int, user=Depends(require_user)):
+        with database.transaction() as c:
+            row = consent_mod.get_owned(c, consent_id, user["id"])
+            if row is None:
+                raise HTTPException(404, "No such consent.")
+            consent_mod.revoke(c, clock, consent_id)
+            audit.record(c, clock, user["email"], "consent_revoked", consent_id=consent_id)
+            row = consent_mod.get_owned(c, consent_id, user["id"])
+        return consent_mod.describe(row, clock)
+
+    # ---- scans (gate only in Phase 1; recon plugins arrive in Phase 2) -----------------
+
+    @app.post("/api/scans", status_code=201)
+    def start_scan(body: ScanIn, user=Depends(current_user)):
+        email = email_or_422(body.email) if body.email else None
+        req = ScanRequest(body.mode, email, tuple(body.usernames), body.consent_id)
+        actor = user["email"] if user is not None else "anonymous"
+        with database.transaction() as c:
+            try:
+                ok = authorize_scan(c, clock, user, req)
+            except ScanRejected as rej:
+                audit.record(
+                    c,
+                    clock,
+                    actor,
+                    "scan_rejected",
+                    reason=rej.reason,
+                    mode=body.mode,
+                    consent_id=body.consent_id,
+                )
+                rejected = rej
+            except consent_mod.InvalidScope as exc:
+                raise HTTPException(422, str(exc)) from exc
+            else:
+                rejected = None
+                scan_id = c.execute(
+                    "INSERT INTO scan (subject_id, consent_id, mode, scope_json, created_at)"
+                    " VALUES (?, ?, ?, ?, ?)",
+                    (ok.subject_id, ok.consent_id, ok.mode, ok.scope.to_json(), iso(clock.now())),
+                ).lastrowid
+                audit.record(
+                    c,
+                    clock,
+                    actor,
+                    "scan_authorized",
+                    scan_id=scan_id,
+                    mode=ok.mode,
+                    consent_id=ok.consent_id,
+                    dev_verified=ok.dev_verified,
+                )
+        if rejected is not None:
+            status_code = 401 if rejected.reason == "not_verified" else 403
+            return JSONResponse(
+                {"reason": rejected.reason, "detail": rejected.message}, status_code=status_code
+            )
+        return {
+            "scan_id": scan_id,
+            "mode": ok.mode,
+            "email": ok.scope.email,
+            "usernames": list(ok.scope.usernames),
+            "status": "queued",
+            "dev_verified": ok.dev_verified,
+            "note": "Recon sources are added in Phase 2. This scan is recorded but not run.",
+        }
+
+    # ---- audit log --------------------------------------------------------------------
+
+    @app.get("/api/audit")
+    def audit_log(user=Depends(require_user), c: sqlite3.Connection = Depends(conn)):
+        ok, bad_id = audit.verify_chain(c)
+        return {"chain_ok": ok, "first_bad_id": bad_id, "entries": audit.entries(c)}
+
+    dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+    if dist.is_dir():
+        app.mount("/", StaticFiles(directory=dist, html=True), name="dashboard")
+
+    return app
+
+
+def _otp_message(result: str) -> str:
+    return {
+        otp.NO_CODE: "No active code. Ask for a new one.",
+        otp.EXPIRED: "That code has expired. Ask for a new one.",
+        otp.LOCKED: "Too many wrong tries. Ask for a new code.",
+        otp.WRONG: "That code is not right.",
+    }.get(result, "Verification failed.")
+
+
+def run() -> None:
+    import uvicorn
+
+    settings = Settings()
+    uvicorn.run(create_app(settings), host=BIND_HOST, port=settings.port)
