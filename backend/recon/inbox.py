@@ -12,7 +12,7 @@ from email.header import decode_header, make_header
 from email.utils import getaddresses, parsedate_to_datetime
 
 from ..paths import UnsafePath, check_file
-from .base import FindingDraft, Plugin, ScanContext, SourceError, clean_text
+from .base import FindingDraft, Plugin, ScanContext, SourceError, clean_text, site_domain
 
 MAX_MBOX_BYTES = 4 * 1024**3
 MAX_MESSAGES = 250_000
@@ -47,13 +47,7 @@ def _decode(value: str | None) -> str:
 def _site_domain(address: str) -> str | None:
     if "@" not in address:
         return None
-    host = address.rsplit("@", 1)[1].lower().strip(">. ")
-    parts = [p for p in host.split(".") if p]
-    if len(parts) < 2:
-        return None
-    # mail.example.co.uk -> example.co.uk; noreply.example.com -> example.com
-    keep = 3 if len(parts) >= 3 and len(parts[-1]) == 2 and len(parts[-2]) <= 3 else 2
-    return ".".join(parts[-keep:])
+    return site_domain(address.rsplit("@", 1)[1])
 
 
 class InboxPlugin(Plugin):

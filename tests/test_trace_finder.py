@@ -162,7 +162,7 @@ def test_findings_are_encrypted_and_not_in_audit_log(dev_h):
     with dev_h.db.connect() as c:
         dump = "\n".join(c.iterdump())
         audit = json.dumps([dict(r) for r in c.execute("SELECT * FROM audit_log")])
-    for secret_value in ("ExampleShop", "forum.example.com", "photos.example.com"):
+    for secret_value in ("ExampleShop", "exampleforum.example", "examplephotos.example"):
         assert secret_value not in dump
         assert secret_value not in audit
 

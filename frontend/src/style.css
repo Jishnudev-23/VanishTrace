@@ -79,3 +79,23 @@ dl.detail dd { margin: 0; word-break: break-word; }
 .tag.error, .tag.stopped, .tag.rejected { color: var(--bad); border-color: #e2b4b4; background: #fbefef; }
 .tag.skipped { color: var(--muted); border-color: var(--border); background: #f4f5f7; }
 a { color: var(--accent); }
+.risk { display: inline-block; min-width: 64px; padding: 0 6px; border-radius: 3px; border: 1px solid; font-size: 12px; white-space: nowrap; }
+.risk strong { font-size: 13px; }
+.risk.high { color: var(--bad); border-color: #e2b4b4; background: #fbefef; }
+.risk.medium { color: var(--warn); border-color: #e6cf8f; background: #fff8e6; }
+.risk.low { color: var(--muted); border-color: var(--border); background: #f4f5f7; }
+table.reasons { margin: 0 0 10px; }
+table.reasons td, table.reasons th { border-bottom: 1px solid #eceef1; padding: 4px 8px; }
+.num { text-align: right; font-variant-numeric: tabular-nums; width: 60px; }
+.summary { display: flex; gap: 32px; align-items: flex-end; flex-wrap: wrap; }
+.summary .count { font-size: 18px; font-weight: 600; }
+.small { font-size: 12px; }
+svg.graph { width: 100%; height: auto; display: block; margin-top: 8px; }
+svg.graph .edge { stroke: #c9ced6; stroke-width: 1; }
+svg.graph .edge.on { stroke: var(--accent); stroke-width: 1.5; }
+svg.graph .node { fill: #fff; stroke: var(--accent); stroke-width: 1.5; }
+svg.graph .node.finding { stroke: var(--muted); }
+svg.graph .label { font-size: 12px; fill: var(--text); }
+svg.graph .label.shared { font-weight: 600; }
+svg.graph .kind { font-size: 10px; fill: var(--muted); text-transform: uppercase; }
+svg.graph g { cursor: default; }

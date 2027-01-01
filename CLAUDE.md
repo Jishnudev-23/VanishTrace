@@ -4,7 +4,7 @@
 Local-first digital footprint finder and eraser. Plan: VANISHTRACE_PLAN.md.
 
 ## Current phase
-Phase 2: Trace Finder, finished. Phase 3 waits for the user's OK. Update this line at the start of each phase.
+Phase 3: Risk score and identity graph, finished. Phase 4 waits for the user's OK. Update this line at the start of each phase.
 
 ## Non-negotiable rules
 - Build one phase at a time. Run the tests, show the result, then wait for the user's OK.
@@ -29,6 +29,10 @@ Phase 2: Trace Finder, finished. Phase 3 waits for the user's OK. Update this li
 - Maigret runs as a subprocess with --no-recursion and --no-extracting (checked against 0.6.8).
 - Tests never touch the network: the harness injects a recording fake transport.
 - Repo: github.com/Jishnudev-23/VanishTrace (public, created by the user).
+- Risk rules live in backend/scoring/risk.py: fixed, deterministic, additive, with a reason per
+  factor. Scores are stored on the finding (risk, risk_level, risk_factors_enc) so reports read
+  the same numbers. The graph is per scan; the scanned email is not a link.
+- site_domain keeps the subdomain on shared hosts (github.io, blogspot.com, ...).
 
 ## Commands
 - Tests: `.venv/Scripts/python -m pytest -q`

@@ -26,6 +26,8 @@ from .mailer import Mailer, MailerUnavailable, build_mailer
 from .recon import guided
 from .recon.base import Plugin
 from .recon.runner import HttpFactory, ScanRunner, default_http
+from .scoring import risk as risk_mod
+from .scoring import service as scoring
 
 COOKIE = "vt_session"
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -406,12 +408,17 @@ def create_app(
             (scan_id,),
         ).fetchall()
         findings = c.execute(
-            "SELECT * FROM finding WHERE scan_id = ? ORDER BY source, id", (scan_id,)
+            "SELECT * FROM finding WHERE scan_id = ? ORDER BY risk DESC, source, id", (scan_id,)
         ).fetchall()
+        inputs = scoring.load_inputs(c, crypto, scan_id)
+        graph, scores = scoring.analyse(inputs, clock)
+        labels = {f.id: f"{f.source}: {f.value}" for f in inputs}
         return {
             **scan_summary(c, row),
             "sources": [{**dict(s), "mock": bool(s["mock"])} for s in sources],
             "findings": [finding_out(f) for f in findings],
+            "risk_summary": risk_mod.summary(inputs, scores),
+            "graph": graph.to_json(labels),
             "guided_queries": guided.queries(consent_mod.Scope.from_json(row["scope_json"])),
         }
 
@@ -428,6 +435,12 @@ def create_app(
             "confirmation": f["confirmation"],
             "status": f["status"],
             "is_mock": bool(f["is_mock"]),
+            # Stored numbers, so reports read the same values the dashboard shows.
+            "risk": f["risk"] if f["risk"] is None else int(f["risk"]),
+            "risk_level": f["risk_level"],
+            "risk_factors": (
+                json.loads(crypto.decrypt(f["risk_factors_enc"])) if f["risk_factors_enc"] else []
+            ),
         }
 
     @app.post("/api/findings/{finding_id}/confirmation")
@@ -453,6 +466,9 @@ def create_app(
                 finding_id=finding_id,
                 decision=body.decision,
             )
+        # A rejection removes links, so the whole scan is scored again.
+        scoring.score_scan(database, crypto, clock, row["scan_id"], user["email"])
+        with database.connect() as c:
             row = c.execute("SELECT * FROM finding WHERE id = ?", (finding_id,)).fetchone()
         return finding_out(row)
 

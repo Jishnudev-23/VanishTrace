@@ -26,20 +26,20 @@ CONFIDENCE = {"high": 0.7, "medium": 0.5, "low": 0.3}
 
 MOCK_REPORT = {
     "ExampleForum": {
-        "url_user": "https://forum.example.com/u/{u}",
+        "url_user": "https://exampleforum.example/u/{u}",
         "status": {
             "site_name": "ExampleForum",
-            "url": "https://forum.example.com/u/{u}",
+            "url": "https://exampleforum.example/u/{u}",
             "status": "Claimed",
             "confidence": "high",
             "tags": ["forum"],
         },
     },
     "ExamplePhotos": {
-        "url_user": "https://photos.example.com/{u}",
+        "url_user": "https://examplephotos.example/{u}",
         "status": {
             "site_name": "ExamplePhotos",
-            "url": "https://photos.example.com/{u}",
+            "url": "https://examplephotos.example/{u}",
             "status": "Claimed",
             "confidence": "medium",
             "tags": ["photo"],

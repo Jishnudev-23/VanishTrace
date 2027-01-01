@@ -24,7 +24,7 @@ MOCK_BREACHES = [
     {
         "Name": "ExampleShop",
         "Title": "ExampleShop (mock)",
-        "Domain": "shop.example.com",
+        "Domain": "exampleshop.example",
         "BreachDate": "2019-05-14",
         "AddedDate": "2019-07-01T00:00:00Z",
         "PwnCount": 120000,
@@ -35,7 +35,7 @@ MOCK_BREACHES = [
     {
         "Name": "ExampleForum",
         "Title": "ExampleForum (mock)",
-        "Domain": "forum.example.com",
+        "Domain": "exampleforum.example",
         "BreachDate": "2016-02-03",
         "AddedDate": "2017-01-10T00:00:00Z",
         "PwnCount": 45000,

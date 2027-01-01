@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
+import { IdentityGraph, RiskBadge, RiskReasons, RiskSummary } from "./Risk.jsx";
 
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString() : "—");
 const SOURCE_LABELS = {
@@ -35,6 +36,9 @@ function FindingRow({ f, onDecide }) {
   return (
     <>
       <tr>
+        <td>
+          <RiskBadge risk={f.risk} level={f.risk_level} />
+        </td>
         <td>{label(f.source)}</td>
         <td>
           <code>{f.type}</code>
@@ -69,7 +73,8 @@ function FindingRow({ f, onDecide }) {
       </tr>
       {open && (
         <tr className="detail-row">
-          <td colSpan={8}>
+          <td colSpan={9}>
+            <RiskReasons factors={f.risk_factors} />
             <Detail detail={f.detail} />
           </td>
         </tr>
@@ -112,11 +117,9 @@ export default function Findings({ selected, setSelected, setNotice }) {
 
   const decide = async (id, decision) => {
     try {
-      const updated = await api.confirmFinding(id, decision);
-      setScan((s) => ({
-        ...s,
-        findings: s.findings.map((f) => (f.id === id ? updated : f)),
-      }));
+      await api.confirmFinding(id, decision);
+      // One decision can change other findings' scores and links: reload the whole scan.
+      setScan(await api.scan(scan.id));
       setScans(await api.scans());
     } catch (e) {
       setNotice({ kind: "error", text: e.message });
@@ -208,6 +211,8 @@ export default function Findings({ selected, setSelected, setNotice }) {
             </table>
           </section>
 
+          {!RUNNING.has(scan.status) && <RiskSummary summary={scan.risk_summary} />}
+
           <section className="panel">
             <h2>Findings</h2>
             <p className="muted">
@@ -217,6 +222,7 @@ export default function Findings({ selected, setSelected, setNotice }) {
             <table>
               <thead>
                 <tr>
+                  <th>Risk</th>
                   <th>Source</th>
                   <th>Type</th>
                   <th>Value</th>
@@ -230,7 +236,7 @@ export default function Findings({ selected, setSelected, setNotice }) {
               <tbody>
                 {scan.findings.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="muted">
+                    <td colSpan={9} className="muted">
                       {RUNNING.has(scan.status) ? "Scan in progress…" : "Nothing found by the sources that ran."}
                     </td>
                   </tr>
@@ -241,6 +247,8 @@ export default function Findings({ selected, setSelected, setNotice }) {
               </tbody>
             </table>
           </section>
+
+          {!RUNNING.has(scan.status) && <IdentityGraph graph={scan.graph} />}
 
           <section className="panel">
             <details>

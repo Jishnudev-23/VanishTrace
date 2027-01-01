@@ -159,6 +159,14 @@ MIGRATIONS: list[str] = [
         finished_at  TEXT
     );
     """,
+    # 2: Phase 3 (risk score). finding.risk already exists (0-100).
+    """
+    ALTER TABLE finding ADD COLUMN risk_level TEXT
+        CHECK (risk_level IS NULL OR risk_level IN ('high', 'medium', 'low'));
+    -- The reasons name sites and breaches, so they are encrypted like the finding itself.
+    ALTER TABLE finding ADD COLUMN risk_factors_enc BLOB;
+    ALTER TABLE finding ADD COLUMN scored_at TEXT;
+    """,
 ]
 
 
