@@ -1,6 +1,9 @@
 # PyInstaller spec for the VanishTrace Windows desktop app (one folder, no console window).
 # Build with tools/build_desktop.ps1, which builds the dashboard first.
+import importlib.metadata
+import re
 import sys
+from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 from PyInstaller.utils.win32.versioninfo import (
@@ -39,6 +42,24 @@ version_info = VSVersionInfo(
     ],
 )
 
+
+
+def license_files():
+    """Our licence, and the licence texts of everything that ships inside the app."""
+    out = [(ROOT + "/LICENSE", ".")]
+    for dist in importlib.metadata.distributions():
+        for f in dist.files or []:
+            if ".dist-info" in f.parts[0] and re.match(r"(?i)licen|copying|notice", f.name):
+                if (path := Path(dist.locate_file(f))).is_file():
+                    out.append((str(path), "licenses/" + dist.metadata["Name"]))
+    for name in ("react", "react-dom", "scheduler"):
+        out.append((f"{ROOT}/frontend/node_modules/{name}/LICENSE", "licenses/" + name))
+    python = Path(sys.base_prefix) / "LICENSE.txt"
+    if python.is_file():
+        out.append((str(python), "licenses/Python"))
+    return out
+
+
 hidden = (
     collect_submodules("backend")
     + collect_submodules("uvicorn")
@@ -50,7 +71,9 @@ hidden = (
 a = Analysis(
     [ROOT + "/packaging/launch.py"],
     pathex=[ROOT],
-    datas=[(ROOT + "/frontend/dist", "frontend/dist")] + collect_data_files("reportlab"),
+    datas=[(ROOT + "/frontend/dist", "frontend/dist")]
+    + collect_data_files("reportlab")
+    + license_files(),
     hiddenimports=hidden,
     excludes=["pytest", "maigret", "tkinter"],
 )

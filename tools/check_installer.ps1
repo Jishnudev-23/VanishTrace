@@ -28,6 +28,9 @@ Write-Check "Does not switch on start with Windows" (-not (Get-RunValue))
 $v = (Get-Item $exe).VersionInfo
 Write-Check "Program has a version" ([bool]$v.FileVersion -and $v.ProductName -eq "VanishTrace") $v.FileVersion
 
+$lic = Join-Path $app "_internal"
+Write-Check "Licence texts are included" ((Test-Path "$lic\LICENSE") -and (Test-Path "$lic\licenses\pystray\COPYING.LGPL"))
+
 "--- the installed app"
 powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "check_desktop.ps1") -Exe $exe
 Write-Check "Installed app passes its checks" ($LASTEXITCODE -eq 0)

@@ -15,8 +15,9 @@ Every push is also built. The files are under Actions, in the run, as "VanishTra
 Without a signature, Windows warns about the app, and Smart App Control blocks it. Free option
 for open source: SignPath Foundation. Read https://signpath.org/terms.html first. As listed there
 (seen 2027-01-02, may change):
-- every part has an OSI-approved open-source licence. **This repository has no LICENSE file yet**,
-  so that comes first. MIT, Apache-2.0 and GPL-3.0 are common choices; it is your decision;
+- every part has an OSI-approved open-source licence. VanishTrace uses MIT (`LICENSE`), and its
+  Python and JavaScript libraries are open source (checked 2027-01-02). The window library also
+  ships Microsoft's WebView2 files: mention those when you apply and ask if they are accepted;
 - the project is already released, maintained and documented;
 - two-factor sign-in on GitHub and SignPath;
 - a "code signing policy" section on the project page that names SignPath Foundation;

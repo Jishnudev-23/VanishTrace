@@ -7,7 +7,8 @@ Local-first digital footprint finder and eraser. Plan: VANISHTRACE_PLAN.md.
 Instant assistant answers, the exe check script and the dark/light console design: done. The exe
 passed tools/check_desktop.ps1 in the user's VM (2027-01-02). Tray icon and notifications: done.
 Start with Windows,
-installer, GitHub builds, update check: done. Open for the user: VM check, licence, signing (docs/release.md). Plan: VANISHTRACE_PLAN_V2.md. Update this line at the start of each phase.
+installer, GitHub builds, update check: done. Licence: MIT.
+Open for the user: VM check, signing (docs/release.md). Plan: VANISHTRACE_PLAN_V2.md. Update this line at the start of each phase.
 
 ## Non-negotiable rules
 - Build one phase at a time. Run the tests, show the result, then wait for the user's OK.

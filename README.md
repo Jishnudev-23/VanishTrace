@@ -261,3 +261,8 @@ tools/       make_test_computer.py, forensic/plant_markers.py, forensic/search_m
 tests/
 docs/reviews/phase-N.md
 ```
+
+## Licence
+
+MIT, see `LICENSE`. The built app includes the licence texts of the libraries it uses, in
+`_internal\licenses`.
