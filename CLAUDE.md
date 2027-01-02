@@ -4,7 +4,8 @@
 Local-first digital footprint finder and eraser. Plan: VANISHTRACE_PLAN.md.
 
 ## Current phase
-Windows desktop app: finished; waits for the user's OK (scheduled re-scans pushed 9370d9e). Plan: VANISHTRACE_PLAN_V2.md. Update this line at the start of each phase.
+Dashboard redesign and assistant fixes: done (desktop app pushed
+f185172). Next: built-in assistant answers (proposed), test the exe in the VM, then tray icon and notifications. Plan: VANISHTRACE_PLAN_V2.md. Update this line at the start of each phase.
 
 ## Non-negotiable rules
 - Build one phase at a time. Run the tests, show the result, then wait for the user's OK.
@@ -71,6 +72,8 @@ Windows desktop app: finished; waits for the user's OK (scheduled re-scans pushe
   test the launcher from source (pythonw -m backend.desktop). Never turn that setting off.
 - Email setup from the app (backend/email_setup.py): settings in data/email.json, password only
   in the keyring; env vars win; before the first account anyone, afterwards signed-in only.
+- Dashboard: sidebar navigation from NAV in App.jsx; Assistant stays mounted so a slow answer
+  survives a page change; model replies go through RichText.jsx (never HTML or links).
 - No broker opt-out URLs are shipped (they go stale); users add their own, search link offered.
 - Python edits of files with non-ASCII text: always read/write with encoding="utf-8"
   (this PC's default is cp1252).

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
+import RichText from "./RichText.jsx";
 
 const TOOL_LABELS = {
   start_scan: "a scan (existing scope only)",
@@ -20,7 +21,29 @@ const STARTERS = [
   "How do I factory reset an Android phone?",
 ];
 
-export default function Assistant({ setTab, setNotice }) {
+// Local answers can take minutes on a small PC, so the wait is shown, not just a spinner.
+function Waiting({ cloud }) {
+  const [secs, setSecs] = useState(0);
+  useEffect(() => {
+    const t0 = Date.now();
+    const t = setInterval(() => setSecs(Math.round((Date.now() - t0) / 1000)), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <div className="msg assistant muted" role="status">
+      <span className="dots" aria-hidden="true" />
+      {cloud ? "Waiting for the cloud model" : "Working on this computer"} · {secs} s
+      {!cloud && secs >= 20 && (
+        <div className="small">
+          The first answer is the slowest, because the model has to load. You can use other pages
+          while you wait; the answer will be here when you come back.
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function Assistant({ setTab, setNotice, question }) {
   const [status, setStatus] = useState(null);
   const [style, setStyle] = useState("simple");
   const [useCloud, setUseCloud] = useState(false);
@@ -29,16 +52,22 @@ export default function Assistant({ setTab, setNotice }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const end = useRef(null);
+  const box = useRef(null);
+  const field = useRef(null);
 
   useEffect(() => {
     api.assistantStatus().then(setStatus).catch((e) => setNotice({ kind: "error", text: e.message }));
   }, [setNotice]);
+  // A question picked on another page is filled in, never sent by itself.
   useEffect(() => {
-    // Braces matter: newer browsers return a Promise from scrollIntoView, and React would
-    // try to call whatever an effect returns as its cleanup.
-    end.current?.scrollIntoView({ block: "end" });
-  }, [messages]);
+    if (question) {
+      setInput(question.text);
+      field.current?.focus();
+    }
+  }, [question, status]);
+  useEffect(() => {
+    if (box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [messages, busy]);
 
   const send = async (text) => {
     const q = text.trim();
@@ -47,11 +76,12 @@ export default function Assistant({ setTab, setNotice }) {
     setMessages((m) => [...m, { role: "user", content: q }]);
     setInput("");
     setBusy(true);
+    const t0 = Date.now();
     try {
       const r = await api.assistantChat(q, history, style, useCloud);
       setMessages((m) => [
         ...m,
-        { role: "assistant", content: r.reply, guard: r.guard_note, proposals: r.proposals, tools: r.tools_used, refused: r.refused, cloud: r.cloud },
+        { role: "assistant", content: r.reply, guard: r.guard_note, proposals: r.proposals, tools: r.tools_used, refused: r.refused, cloud: r.cloud, secs: Math.round((Date.now() - t0) / 1000) },
       ]);
     } catch (e) {
       setMessages((m) => [...m, { role: "assistant", content: e.message, error: true }]);
@@ -60,70 +90,33 @@ export default function Assistant({ setTab, setNotice }) {
     }
   };
 
-  if (!status) return null;
+  if (!status) return <p className="muted">Checking the model on this computer…</p>;
   const canChat = status.available || (useCloud && status.cloud?.enabled);
   return (
-    <section className="panel assistant">
-      <h2>
-        Assistant{" "}
-        {status.available ? (
-          <span className="tag active">local model: {status.model}</span>
-        ) : (
-          <span className="tag pending">not available</span>
-        )}
-      </h2>
-      <p className="muted small">
-        Runs on a model on this computer through Ollama; your findings do not leave this PC
-        unless you switch on the cloud model below. It can read your results, re-run an existing
-        scan when you ask, and suggest actions. It cannot erase or send anything: every
-        suggestion opens the normal screen, where you confirm. It can be wrong, so check what it
-        says.
-      </p>
-      {!status.available && <p className="notice warn">{status.error}</p>}
-
-      <CloudSetting
-        cloud={status.cloud}
-        useCloud={useCloud}
-        setUseCloud={setUseCloud}
-        showNotice={showNotice}
-        setShowNotice={setShowNotice}
-        understood={understood}
-        setUnderstood={setUnderstood}
-        onChange={(cloud) => {
-          setStatus({ ...status, cloud });
-          if (!cloud.enabled) setUseCloud(false);
-          setShowNotice(false);
-          setUnderstood(false);
-        }}
-        setNotice={setNotice}
-      />
-
-      <div className="row">
-        <label className="inline">
-          <input type="radio" checked={style === "simple"} onChange={() => setStyle("simple")} />
-          Simple language
-        </label>
-        <label className="inline">
-          <input type="radio" checked={style === "technical"} onChange={() => setStyle("technical")} />
-          Technical
-        </label>
-      </div>
-
-      <div className="chat">
+    <div className="chat-layout">
+      <section className="panel chat-panel">
+      <div className="chat" ref={box} aria-live="polite">
         {messages.length === 0 && (
-          <div className="starters">
-            {STARTERS.map((s) => (
-              <button key={s} className="secondary" disabled={!canChat} onClick={() => send(s)}>
-                {s}
-              </button>
-            ))}
+          <div className="chat-empty">
+            <h2>What would you like to know?</h2>
+            <p className="muted">
+              Answers come from your stored findings. The assistant can suggest actions, but it cannot
+              erase or send anything.
+            </p>
+            <div className="starters">
+              {STARTERS.map((s) => (
+                <button key={s} className="secondary" disabled={!canChat || busy} onClick={() => send(s)}>
+                  {s}
+                </button>
+              ))}
+            </div>
           </div>
         )}
         {messages.map((m, i) => (
           <div key={i} className={`msg ${m.role}${m.error ? " error" : ""}`}>
-            {/* Plain text only: model output is never rendered as HTML or links. */}
+            {/* Model output is never rendered as HTML or links. */}
             {m.cloud && <span className="tag pending">answered by the cloud model (redacted)</span>}
-            <div className="text">{m.content}</div>
+            {m.role === "assistant" ? <RichText text={m.content} /> : <div className="text">{m.content}</div>}
             {m.guard && <div className="notice warn small">{m.guard}</div>}
             {m.refused?.length > 0 && (
               <div className="muted small">
@@ -155,22 +148,24 @@ export default function Assistant({ setTab, setNotice }) {
             {m.tools?.length > 0 && (
               <div className="muted small">
                 Looked at: {[...new Set(m.tools.filter((t) => t.ok).map((t) => TOOL_LABELS[t.tool] || t.tool))].join(", ") || "nothing"}
+                {m.secs !== undefined && ` · ${m.secs} s`}
               </div>
             )}
           </div>
         ))}
-        {busy && <div className="msg assistant muted">Thinking on the local model…</div>}
-        <div ref={end} />
+        {busy && <Waiting cloud={useCloud} />}
       </div>
 
       <form
-        className="row"
+        className="composer"
         onSubmit={(e) => {
           e.preventDefault();
           send(input);
         }}
       >
         <input
+          ref={field}
+          aria-label="Your question"
           placeholder={canChat ? "Ask about your findings, scores or how to remove something" : "Start Ollama to use the assistant"}
           value={input}
           maxLength={4000}
@@ -179,7 +174,60 @@ export default function Assistant({ setTab, setNotice }) {
         />
         <button disabled={!canChat || busy || !input.trim()}>Send</button>
       </form>
-    </section>
+      </section>
+
+      <aside className="chat-side">
+        <section className="panel">
+          <h2>Model</h2>
+          {status.available ? (
+            <p>
+              <span className="tag active">on this computer</span> {status.model}
+            </p>
+          ) : (
+            <>
+              <span className="tag pending">not available</span>
+              <p className="notice warn small">{status.error}</p>
+            </>
+          )}
+          <p className="muted small">
+            Runs through Ollama. Your findings do not leave this PC unless you switch on the cloud
+            model below. It can be wrong, so check what it says.
+          </p>
+          <strong className="small">Answer style</strong>
+          <label className="inline">
+            <input type="radio" name="style" checked={style === "simple"} onChange={() => setStyle("simple")} />
+            Simple language
+          </label>
+          <label className="inline">
+            <input type="radio" name="style" checked={style === "technical"} onChange={() => setStyle("technical")} />
+            Technical
+          </label>
+          {messages.length > 0 && (
+            <button className="secondary" disabled={busy} onClick={() => setMessages([])}>
+              Clear chat
+            </button>
+          )}
+        </section>
+        <section className="panel">
+          <CloudSetting
+            cloud={status.cloud}
+            useCloud={useCloud}
+            setUseCloud={setUseCloud}
+            showNotice={showNotice}
+            setShowNotice={setShowNotice}
+            understood={understood}
+            setUnderstood={setUnderstood}
+            onChange={(cloud) => {
+              setStatus({ ...status, cloud });
+              if (!cloud.enabled) setUseCloud(false);
+              setShowNotice(false);
+              setUnderstood(false);
+            }}
+            setNotice={setNotice}
+          />
+        </section>
+      </aside>
+    </div>
   );
 }
 

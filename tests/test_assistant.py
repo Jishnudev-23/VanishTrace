@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from backend.assistant import chat as chat_mod
+from backend.assistant import tools
 from backend.assistant.llm import FakeLLM, LLMReply, OllamaClient
 from tests.conftest import TARGET, USER, Harness
 from tests.test_recon_sources import make_mbox
@@ -346,6 +347,7 @@ def test_ollama_client_parses_documented_responses():
             )
         body = json.loads(request.content)
         assert body["stream"] is False and body["tools"] and body["model"] == "llama3.1:8b"
+        assert body["keep_alive"] == "15m"  # no model reload between questions
         return httpx.Response(
             200,
             json={
@@ -367,6 +369,14 @@ def test_ollama_client_parses_documented_responses():
     reply = client.chat([{"role": "user", "content": "hi"}], [{"type": "function"}])
     assert reply.tool_calls == [{"name": "list_scans", "arguments": {}}]
     assert all(str(c.url).startswith("http://127.0.0.1:11434/") for c in calls)
+
+
+@pytest.mark.parametrize("none_id", [0, "0", "", None])
+def test_propose_action_accepts_a_placeholder_for_no_finding(none_id):
+    # Small models send finding_id 0 when they mean no finding in particular.
+    ctx = tools.ToolContext(conn=None, crypto=None, clock=None, user={"id": 1})
+    out = tools.call(ctx, "propose_action", {"action": "clean_browser", "finding_id": none_id})
+    assert out["executed"] is False and out["proposal"]["finding_id"] is None
 
 
 def test_ollama_not_running_gives_clear_status():

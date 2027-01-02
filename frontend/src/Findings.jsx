@@ -1,18 +1,11 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
+import { sourceLabel, typeLabel } from "./labels.js";
 import { VerificationSummary } from "./Report.jsx";
 import { IdentityGraph, RiskBadge, RiskReasons, RiskSummary } from "./Risk.jsx";
 import ScheduleBox from "./Schedule.jsx";
 
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString() : "—");
-const SOURCE_LABELS = {
-  inbox: "Inbox (.mbox)",
-  file_meta: "File metadata",
-  hibp: "Have I Been Pwned",
-  github: "GitHub",
-  maigret: "Maigret",
-};
-const label = (s) => SOURCE_LABELS[s] || s;
 const RUNNING = new Set(["queued", "running"]);
 
 function Detail({ detail }) {
@@ -33,7 +26,7 @@ function Detail({ detail }) {
   );
 }
 
-function FindingRow({ f, onDecide }) {
+function FindingRow({ f, onDecide, askAssistant }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -41,20 +34,24 @@ function FindingRow({ f, onDecide }) {
         <td>
           <RiskBadge risk={f.risk} level={f.risk_level} />
         </td>
-        <td>{label(f.source)}</td>
-        <td>
-          <code>{f.type}</code>
-        </td>
         <td className="value">
-          {f.value}
-          {f.is_mock && <span className="tag dev">mock</span>}
-          {f.returned_at && <span className="tag expired">returned</span>}
-          {f.status !== "found" && <span className={`tag ${f.status}`}>{f.status.replace("_", " ")}</span>}
+          <div className="break">
+            {f.value}
+            {f.is_mock && <span className="tag dev">mock</span>}
+            {f.returned_at && <span className="tag expired">returned</span>}
+            {f.status !== "found" && (
+              <span className={`tag ${f.status}`}>{f.status.replace("_", " ")}</span>
+            )}
+          </div>
+          <span className="muted small">
+            {typeLabel(f.type)} · {sourceLabel(f.source)}
+          </span>
         </td>
-        <td>{Math.round(f.confidence * 100)}%</td>
-        <td>{f.evidence_date || "—"}</td>
-        <td>{fmt(f.found_at)}</td>
-        <td>
+        <td data-label="Confidence">{Math.round(f.confidence * 100)}%</td>
+        <td data-label="Evidence date" className="nowrap">
+          {f.evidence_date || "—"}
+        </td>
+        <td data-label="Match" className="st">
           {f.confirmation === null ? (
             <span className="muted">n/a</span>
           ) : (
@@ -70,16 +67,24 @@ function FindingRow({ f, onDecide }) {
               </button>
             </>
           )}
-          <button className="secondary" onClick={() => setOpen(!open)}>
+          <button className="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>
             {open ? "Hide" : "Details"}
           </button>
         </td>
       </tr>
       {open && (
         <tr className="detail-row">
-          <td colSpan={9}>
+          <td colSpan={6}>
             <RiskReasons factors={f.risk_factors} />
-            <Detail detail={f.detail} />
+            <Detail detail={{ ...f.detail, found_at: fmt(f.found_at) }} />
+            <button
+              className="secondary"
+              onClick={() =>
+                askAssistant(`Explain finding #${f.id} in simple words. What should I do about it?`)
+              }
+            >
+              Ask the assistant about this
+            </button>
           </td>
         </tr>
       )}
@@ -87,13 +92,18 @@ function FindingRow({ f, onDecide }) {
   );
 }
 
-export default function Findings({ selected, setSelected, setNotice }) {
+export default function Findings({ selected, setSelected, setNotice, askAssistant }) {
   const [scans, setScans] = useState([]);
   const [scan, setScan] = useState(null);
 
   useEffect(() => {
     api.scans().then(setScans).catch((e) => setNotice({ kind: "error", text: e.message }));
   }, [setNotice, scan?.status]);
+
+  // Open the newest scan, so the page does not start with only a list.
+  useEffect(() => {
+    if (!selected && scans.length) setSelected(Math.max(...scans.map((s) => s.id)));
+  }, [selected, scans, setSelected]);
 
   useEffect(() => {
     if (!selected) {
@@ -180,6 +190,47 @@ export default function Findings({ selected, setSelected, setNotice }) {
 
       {scan && (
         <>
+          {scan.mock && (
+            <p className="notice warn">
+              This scan used mock data for network sources (dev-verified account). These are
+              not real results.
+            </p>
+          )}
+          {!RUNNING.has(scan.status) && <VerificationSummary v={scan.verification} />}
+          {!RUNNING.has(scan.status) && <RiskSummary summary={scan.risk_summary} />}
+
+          <section className="panel">
+            <h2>Findings</h2>
+            <p className="muted">
+              Username matches only mean the name exists on that site. They stay unconfirmed
+              until you mark them as yours or not yours.
+            </p>
+            <table className="cards">
+              <thead>
+                <tr>
+                  <th>Risk</th>
+                  <th>Finding</th>
+                  <th>Confidence</th>
+                  <th>Evidence date</th>
+                  <th>Match</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {scan.findings.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="muted">
+                      {RUNNING.has(scan.status) ? "Scan in progress…" : "Nothing found by the sources that ran."}
+                    </td>
+                  </tr>
+                )}
+                {scan.findings.map((f) => (
+                  <FindingRow key={f.id} f={f} onDecide={decide} askAssistant={askAssistant} />
+                ))}
+              </tbody>
+            </table>
+          </section>
+
           <section className="panel">
             <h2>
               Scan #{scan.id} sources <span className={`tag ${scan.status}`}>{scan.status}</span>
@@ -201,12 +252,6 @@ export default function Findings({ selected, setSelected, setNotice }) {
               )}
             </h2>
             <ScheduleBox key={scan.rescan_of || scan.id} scan={scan} setNotice={setNotice} />
-            {scan.mock && (
-              <p className="notice warn">
-                This scan used mock data for network sources (dev-verified account). These are
-                not real results.
-              </p>
-            )}
             <table>
               <thead>
                 <tr>
@@ -219,7 +264,7 @@ export default function Findings({ selected, setSelected, setNotice }) {
               <tbody>
                 {scan.sources.map((s) => (
                   <tr key={s.source}>
-                    <td>{label(s.source)}</td>
+                    <td>{sourceLabel(s.source)}</td>
                     <td>
                       <span className={`tag ${s.status}`}>{s.status}</span>
                       {s.mock && <span className="tag dev">mock</span>}
@@ -227,44 +272,6 @@ export default function Findings({ selected, setSelected, setNotice }) {
                     <td>{s.found}</td>
                     <td className="muted">{s.message || ""}</td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-
-          {!RUNNING.has(scan.status) && <VerificationSummary v={scan.verification} />}
-          {!RUNNING.has(scan.status) && <RiskSummary summary={scan.risk_summary} />}
-
-          <section className="panel">
-            <h2>Findings</h2>
-            <p className="muted">
-              Username matches only mean the name exists on that site. They stay unconfirmed
-              until you mark them as yours or not yours.
-            </p>
-            <table>
-              <thead>
-                <tr>
-                  <th>Risk</th>
-                  <th>Source</th>
-                  <th>Type</th>
-                  <th>Value</th>
-                  <th>Confidence</th>
-                  <th>Evidence date</th>
-                  <th>Found</th>
-                  <th>Confirmation</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {scan.findings.length === 0 && (
-                  <tr>
-                    <td colSpan={9} className="muted">
-                      {RUNNING.has(scan.status) ? "Scan in progress…" : "Nothing found by the sources that ran."}
-                    </td>
-                  </tr>
-                )}
-                {scan.findings.map((f) => (
-                  <FindingRow key={f.id} f={f} onDecide={decide} />
                 ))}
               </tbody>
             </table>

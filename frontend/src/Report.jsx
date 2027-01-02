@@ -5,7 +5,6 @@ import Reports from "./Reports.jsx";
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString() : "—");
 
 function Items({ items, extra }) {
-  if (!items.length) return <p className="muted small">None.</p>;
   return (
     <table>
       <tbody>
@@ -102,6 +101,16 @@ export default function Report({ setNotice }) {
     load();
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const groups = rep
+    ? [
+        ["Erased (verified)", rep.erased, (i) => `${i.method?.replace(/_/g, " ") ?? ""} · ${fmt(i.verified_at)}`],
+        ["Pending", rep.pending, (i) => i.reason],
+        ["What cannot be removed", rep.cannot_remove, (i) => i.reason],
+        ["Returned", rep.returned, (i) => `back since ${fmt(i.returned_at)}`],
+        ["Still found", rep.still_found],
+      ]
+    : [];
+
   return (
     <>
       <section className="panel">
@@ -151,31 +160,17 @@ export default function Report({ setNotice }) {
             </p>
           </section>
 
-          <section className="panel">
-            <h2>Erased (verified)</h2>
-            <Items
-              items={rep.erased}
-              extra={(i) => `${i.method?.replace(/_/g, " ") ?? ""} · ${fmt(i.verified_at)}`}
-            />
-          </section>
-          <section className="panel">
-            <h2>Pending</h2>
-            <Items items={rep.pending} extra={(i) => i.reason} />
-          </section>
-          <section className="panel">
-            <h2>What cannot be removed</h2>
-            <Items items={rep.cannot_remove} extra={(i) => i.reason} />
-          </section>
-          {rep.returned.length > 0 && (
-            <section className="panel">
-              <h2>Returned</h2>
-              <Items items={rep.returned} extra={(i) => `back since ${fmt(i.returned_at)}`} />
+          {groups.filter(([, items]) => items.length).map(([name, items, extra]) => (
+            <section className="panel" key={name}>
+              <h2>{name}</h2>
+              <Items items={items} extra={extra} />
             </section>
+          ))}
+          {groups.some(([, items]) => !items.length) && (
+            <p className="muted small">
+              None in this case: {groups.filter(([, items]) => !items.length).map(([name]) => name).join(", ")}.
+            </p>
           )}
-          <section className="panel">
-            <h2>Still found</h2>
-            <Items items={rep.still_found} />
-          </section>
 
           <section className="panel">
             <h2>On this PC</h2>

@@ -304,7 +304,8 @@ def propose_action(ctx: ToolContext, action: str, reason: str = "", finding_id: 
     if action not in PROPOSABLE:
         raise ToolError("Unknown action. Proposable: " + ", ".join(sorted(PROPOSABLE)))
     fid = None
-    if finding_id not in (None, ""):
+    # Ids start at 1; small models send 0 for "no finding in particular".
+    if finding_id not in (None, "", 0, "0"):
         row = _finding(ctx, finding_id)
         if row["scan_mode"] != "self" and action not in {"rescan", "confirm_match"}:
             raise ToolError("Erase actions are only for your own data, never a target's.")

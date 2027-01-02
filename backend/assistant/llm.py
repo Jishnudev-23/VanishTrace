@@ -148,6 +148,8 @@ class OllamaClient(LLMClient):
             "tools": tools,
             "stream": False,
             "options": {"temperature": 0.2},
+            # Loading the model is slow on small PCs: keep it between questions.
+            "keep_alive": "15m",
         }
         try:
             r = self.http.post(f"{self.base_url}/api/chat", json=body)

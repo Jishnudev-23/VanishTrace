@@ -6,9 +6,34 @@ import Domains from "./Domains.jsx";
 import EmailSetup from "./EmailSetup.jsx";
 import Erase from "./Erase.jsx";
 import Findings from "./Findings.jsx";
+import Overview from "./Overview.jsx";
 import Report from "./Report.jsx";
 
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString() : "—");
+
+// Sidebar: [id, label, page description], grouped by what the user is trying to do.
+const NAV = [
+  ["", [
+    ["overview", "Overview", "Where your digital footprint stands, and what to do next."],
+    ["assistant", "Assistant", "Ask about your findings and how to remove them."],
+  ]],
+  ["Find", [
+    ["scan", "Scan", "Look for traces of your verified email and usernames."],
+    ["findings", "Findings", "What each scan found, scored by risk."],
+    ["domains", "Domains", "Check what a domain you own shows to the public."],
+  ]],
+  ["Remove", [
+    ["erase", "Erase", "Every action starts with a preview and a dry run."],
+    ["devices", "Devices", "Secure or sign out your own phones and computers."],
+  ]],
+  ["Verify", [["report", "Report", "Before and after, and what could not be removed."]]],
+  ["Manage", [
+    ["consent", "Consent", "Permission from other people before you scan for them."],
+    ["audit", "Audit log", "A tamper-evident record of what was done."],
+    ["settings", "Settings", "Email sending for sign-in codes and consent requests."],
+  ]],
+];
+const PAGES = Object.fromEntries(NAV.flatMap(([, items]) => items.map((i) => [i[0], i])));
 
 function Notice({ notice }) {
   if (!notice) return null;
@@ -16,6 +41,17 @@ function Notice({ notice }) {
     <div className={`notice ${notice.kind}`} role="status">
       {notice.reason && <code>{notice.reason}</code>} {notice.text}
     </div>
+  );
+}
+
+function Logo() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <path d="M12 2 4 5v6c0 5.2 3.4 9.3 8 11 4.6-1.7 8-5.8 8-11V5z" fill="#3b6fb5" />
+      <circle cx="8.5" cy="12" r="1.9" fill="#fff" />
+      <circle cx="12.7" cy="12" r="1.5" fill="#fff" opacity=".65" />
+      <circle cx="16" cy="12" r="1.1" fill="#fff" opacity=".35" />
+    </svg>
   );
 }
 
@@ -322,18 +358,36 @@ function AuditLog({ audit }) {
 export default function App() {
   const [status, setStatus] = useState(null);
   const [me, setMe] = useState(null);
-  const [tab, setTab] = useState("scan");
+  const [tab, setTab] = useState("overview");
   const [consents, setConsents] = useState([]);
   const [audit, setAudit] = useState(null);
   const [selectedScan, setSelectedScan] = useState(null);
   const [wiped, setWiped] = useState(null);
   const [notice, setNotice] = useState(null);
+  // The assistant stays mounted once opened, so a chat (and a slow answer) survives a tab change.
+  const [chatOpened, setChatOpened] = useState(false);
+  const [question, setQuestion] = useState(null);
+
+  const go = useCallback((id) => {
+    if (id === "assistant") setChatOpened(true);
+    setNotice(null);
+    setTab(id);
+    window.scrollTo(0, 0);
+  }, []);
+  const askAssistant = (text) => {
+    setQuestion({ text });
+    go("assistant");
+  };
 
   const reload = useCallback(async () => {
     const s = await api.status();
     setStatus(s);
     if (!s.signed_in) {
       setMe(null);
+      setChatOpened(false); // the next person to sign in must not see this chat
+      setQuestion(null);
+      setSelectedScan(null);
+      setTab("overview");
       return;
     }
     const [m, c, a] = await Promise.all([api.me(), api.consents(), api.audit()]);
@@ -379,91 +433,123 @@ export default function App() {
 
   if (!status) return <div className="loading">Connecting to the local service…</div>;
 
+  const devbar = status.dev_mode && (
+    <div className="devbar">
+      Dev mode: emails are written to data/outbox and are not sent. Verification in this mode does
+      not prove mailbox ownership.
+    </div>
+  );
+
+  if (!me) {
+    return (
+      <>
+        {devbar}
+        <main className="auth">
+          <div className="brand">
+            <Logo /> VanishTrace
+          </div>
+          <Notice notice={notice} />
+          {status.email_configured === false ? (
+            <EmailSetup firstRun onSaved={() => reload()} />
+          ) : (
+            <SignIn devMode={status.dev_mode} onSignedIn={() => reload()} />
+          )}
+          <p className="muted small">Runs on this computer only (127.0.0.1).</p>
+        </main>
+      </>
+    );
+  }
+
+  const dev = me.verified_via === "dev_outbox";
+  const [, title, about] = PAGES[tab];
   return (
-    <>
-      <header>
-        <strong>VanishTrace</strong>
-        <span className="muted">local · 127.0.0.1</span>
-        <span className="spacer" />
-        {me && (
-          <>
-            <span>
-              {me.email}{" "}
-              <span className={`tag ${me.verified_via === "dev_outbox" ? "dev" : "active"}`}>
-                {me.verified_via === "dev_outbox" ? "dev verified" : "verified"}
-              </span>
-            </span>
-            <button
-              className="secondary"
-              onClick={async () => {
-                await api.logout();
-                reload();
-              }}
-            >
-              Sign out
-            </button>
-          </>
-        )}
-      </header>
-      {status.dev_mode && (
-        <div className="devbar">
-          Dev mode: emails are written to data/outbox and are not sent. Verification in this mode
-          does not prove mailbox ownership.
+    <div className="shell">
+      <aside>
+        <div className="brand">
+          <Logo /> VanishTrace
         </div>
-      )}
-      <main>
-        {!me && status.email_configured === false ? (
-          <EmailSetup firstRun onSaved={() => reload()} />
-        ) : !me ? (
-          <SignIn devMode={status.dev_mode} onSignedIn={() => reload()} />
-        ) : (
-          <>
-            <nav>
-              {[
-                ["scan", "Scan"],
-                ["findings", "Findings"],
-                ["erase", "Erase"],
-                ["report", "Report"],
-                ["assistant", "Assistant"],
-                ["domains", "Domains"],
-                ["devices", "Devices"],
-                ["consent", "Consent"],
-                ["audit", "Audit log"],
-                ["settings", "Settings"],
-              ].map(([id, label]) => (
-                <button key={id} className={tab === id ? "tab on" : "tab"} onClick={() => setTab(id)}>
+        <nav aria-label="Main">
+          {NAV.map(([group, items]) => (
+            <div key={group} className="group">
+              {group && <span className="group-name">{group}</span>}
+              {items.map(([id, label]) => (
+                <button
+                  key={id}
+                  className={tab === id ? "navlink on" : "navlink"}
+                  aria-current={tab === id ? "page" : undefined}
+                  onClick={() => go(id)}
+                >
                   {label}
                 </button>
               ))}
-            </nav>
-            <Notice notice={notice} />
-            {tab === "scan" && <SelfScan me={me} onScan={onScan} />}
-            {tab === "consent" && (
-              <Consents
-                consents={consents}
-                reload={reload}
-                onScan={onScan}
-                setNotice={setNotice}
-                consentDays={status.consent_days}
-              />
-            )}
-            {tab === "findings" && (
-              <Findings
-                selected={selectedScan}
-                setSelected={setSelectedScan}
-                setNotice={setNotice}
-              />
-            )}
-            {tab === "erase" && <Erase setNotice={setNotice} onWiped={setWiped} />}
-            {tab === "report" && <Report setNotice={setNotice} />}
-            {tab === "assistant" && <Assistant setTab={setTab} setNotice={setNotice} />}
-            {tab === "domains" && <Domains setNotice={setNotice} />}
-            {tab === "devices" && <Devices setNotice={setNotice} />}
-            {tab === "audit" && <AuditLog audit={audit} />}
-            {tab === "settings" && <EmailSetup onSaved={() => reload()} />}
-          </>
-        )}
-      </main>
-    </>
+            </div>
+          ))}
+        </nav>
+        <div className="account">
+          <div className="who" title={me.email}>
+            {me.email}
+          </div>
+          <div className="small">{dev ? "Dev verified" : "Verified"} · this computer only</div>
+          <button
+            onClick={async () => {
+              await api.logout();
+              reload();
+            }}
+          >
+            Sign out
+          </button>
+        </div>
+      </aside>
+      <div className="content">
+        {devbar}
+        <main>
+          <div className="page-head">
+            <h1>{title}</h1>
+            <p className="muted">{about}</p>
+          </div>
+          <Notice notice={notice} />
+          {tab === "overview" && (
+            <Overview
+              setTab={go}
+              openScan={(id) => {
+                setSelectedScan(id);
+                go("findings");
+              }}
+              askAssistant={askAssistant}
+              setNotice={setNotice}
+            />
+          )}
+          {tab === "scan" && <SelfScan me={me} onScan={onScan} />}
+          {tab === "consent" && (
+            <Consents
+              consents={consents}
+              reload={reload}
+              onScan={onScan}
+              setNotice={setNotice}
+              consentDays={status.consent_days}
+            />
+          )}
+          {tab === "findings" && (
+            <Findings
+              selected={selectedScan}
+              setSelected={setSelectedScan}
+              setNotice={setNotice}
+              askAssistant={askAssistant}
+            />
+          )}
+          {tab === "erase" && <Erase setNotice={setNotice} onWiped={setWiped} />}
+          {tab === "report" && <Report setNotice={setNotice} />}
+          {chatOpened && (
+            <div hidden={tab !== "assistant"}>
+              <Assistant setTab={go} setNotice={setNotice} question={question} />
+            </div>
+          )}
+          {tab === "domains" && <Domains setNotice={setNotice} />}
+          {tab === "devices" && <Devices setNotice={setNotice} />}
+          {tab === "audit" && <AuditLog audit={audit} />}
+          {tab === "settings" && <EmailSetup onSaved={() => reload()} />}
+        </main>
+      </div>
+    </div>
   );
 }
