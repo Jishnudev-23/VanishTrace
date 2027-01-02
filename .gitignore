@@ -8,3 +8,6 @@ data/
 .env
 node_modules/
 frontend/dist/
+build/
+dist/
+packaging/vanishtrace.ico

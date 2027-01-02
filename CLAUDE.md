@@ -4,7 +4,7 @@
 Local-first digital footprint finder and eraser. Plan: VANISHTRACE_PLAN.md.
 
 ## Current phase
-Later item: scheduled re-scans, finished; waits for the user's OK (plan V2 pushed f5a809d). Plan: VANISHTRACE_PLAN_V2.md. Update this line at the start of each phase.
+Windows desktop app: finished; waits for the user's OK (scheduled re-scans pushed 9370d9e). Plan: VANISHTRACE_PLAN_V2.md. Update this line at the start of each phase.
 
 ## Non-negotiable rules
 - Build one phase at a time. Run the tests, show the result, then wait for the user's OK.
@@ -66,6 +66,11 @@ Later item: scheduled re-scans, finished; waits for the user's OK (plan V2 pushe
   ticked step ids; never add a route that takes or returns device data.
 - Scheduled re-scans (backend/verify/schedule.py) only call start_existing_scope (gate every
   run); any refusal pauses, only 409 retries. Run while the app runs; one catch-up, no burst.
+- Desktop app (backend/desktop.py, packaging/, tools/build_desktop.ps1): pywebview window over
+  the same 127.0.0.1 server. This PC has Smart App Control ON: the unsigned exe is blocked;
+  test the launcher from source (pythonw -m backend.desktop). Never turn that setting off.
+- Email setup from the app (backend/email_setup.py): settings in data/email.json, password only
+  in the keyring; env vars win; before the first account anyone, afterwards signed-in only.
 - No broker opt-out URLs are shipped (they go stale); users add their own, search link offered.
 - Python edits of files with non-ASCII text: always read/write with encoding="utf-8"
   (this PC's default is cp1252).
@@ -77,6 +82,7 @@ Later item: scheduled re-scans, finished; waits for the user's OK (plan V2 pushe
 - Test computer: `.venv/Scripts/python -m tools.make_test_computer <folder>`
 - Optional username search: `.venv/Scripts/python -m pip install -r requirements-maigret.txt`
 - Dashboard: `cd frontend && npm run build` (served by the server) or `npm run dev`
+- Desktop: `.venv/Scripts/pythonw -m backend.desktop`; build: `tools/build_desktop.ps1`
 
 ## Definition of done per phase
 Tests pass (show output), lint passes, acceptance criteria evidenced, docs updated, self-review in

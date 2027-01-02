@@ -24,9 +24,9 @@ def no_real_secrets(monkeypatch):
     def env_only(name):
         return os.environ.get(name)
 
-    for mod in ("backend.config", "backend.recon.hibp", "backend.recon.github"):
+    for mod in ("backend.config", "backend.main", "backend.recon.hibp", "backend.recon.github"):
         monkeypatch.setattr(f"{mod}.secret", env_only)
-    for name in ("VT_HIBP_API_KEY", "VT_GITHUB_TOKEN"):
+    for name in ("VT_HIBP_API_KEY", "VT_GITHUB_TOKEN", "VT_SMTP_HOST", "VT_SMTP_PASSWORD"):
         monkeypatch.delenv(name, raising=False)
 
 

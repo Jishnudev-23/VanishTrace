@@ -71,6 +71,9 @@ export const api = {
   assistantStatus: () => call("GET", "/api/assistant/status"),
   assistantChat: (message, history, style, use_cloud = false) =>
     call("POST", "/api/assistant/chat", { message, history, style, use_cloud }),
+  emailSetup: () => call("GET", "/api/setup/email"),
+  saveEmailSetup: (f) => call("POST", "/api/setup/email", f),
+  testEmail: () => call("POST", "/api/setup/email/test"),
   devicesGuide: () => call("GET", "/api/devices/guide"),
   deviceStep: (step, done) => call("POST", "/api/devices/checklist", { step, done }),
   domains: () => call("GET", "/api/domains"),

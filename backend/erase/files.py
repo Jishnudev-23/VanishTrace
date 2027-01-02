@@ -17,6 +17,7 @@ the secure erase guides.
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 from ..paths import _is_link
@@ -39,7 +40,13 @@ PERSONAL_TOP_FOLDERS = {
 }
 SYNC_MARKERS = ("onedrive", "dropbox", "google drive", "googledrive", "icloud", "my drive")
 MAX_FILES = 100_000
-PROGRAM_DIR = Path(__file__).resolve().parents[2]
+# The folder VanishTrace runs from, never offered for deletion. In the packaged desktop app that
+# is the folder of VanishTrace.exe (its code is unpacked below it, in _internal).
+PROGRAM_DIR = (
+    Path(sys.executable).resolve().parent
+    if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parents[2]
+)
 
 SSD_WARNING = (
     "Deleting does not reliably destroy data. On SSDs, USB sticks and memory cards, even an "

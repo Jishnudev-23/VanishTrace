@@ -42,6 +42,8 @@ class Mailer:
 
 
 class NotConfiguredMailer(Mailer):
+    configured = False
+
     def send(self, to: str, subject: str, body: str, attachments=()) -> None:
         raise MailerUnavailable(
             "Email is not set up. Set VT_SMTP_HOST, VT_SMTP_USER, VT_SMTP_FROM and "

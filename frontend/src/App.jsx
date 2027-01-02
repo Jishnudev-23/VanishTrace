@@ -3,6 +3,7 @@ import { api } from "./api.js";
 import Assistant from "./Assistant.jsx";
 import Devices from "./Devices.jsx";
 import Domains from "./Domains.jsx";
+import EmailSetup from "./EmailSetup.jsx";
 import Erase from "./Erase.jsx";
 import Findings from "./Findings.jsx";
 import Report from "./Report.jsx";
@@ -411,7 +412,9 @@ export default function App() {
         </div>
       )}
       <main>
-        {!me ? (
+        {!me && status.email_configured === false ? (
+          <EmailSetup firstRun onSaved={() => reload()} />
+        ) : !me ? (
           <SignIn devMode={status.dev_mode} onSignedIn={() => reload()} />
         ) : (
           <>
@@ -426,6 +429,7 @@ export default function App() {
                 ["devices", "Devices"],
                 ["consent", "Consent"],
                 ["audit", "Audit log"],
+                ["settings", "Settings"],
               ].map(([id, label]) => (
                 <button key={id} className={tab === id ? "tab on" : "tab"} onClick={() => setTab(id)}>
                   {label}
@@ -456,6 +460,7 @@ export default function App() {
             {tab === "domains" && <Domains setNotice={setNotice} />}
             {tab === "devices" && <Devices setNotice={setNotice} />}
             {tab === "audit" && <AuditLog audit={audit} />}
+            {tab === "settings" && <EmailSetup onSaved={() => reload()} />}
           </>
         )}
       </main>

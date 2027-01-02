@@ -163,6 +163,18 @@ a domain you prove you control with a DNS TXT record (`_vanishtrace.<domain>`), 
 before every scan, or on a reserved test domain such as `demo.example.com` (mock data). Staff
 are never profiled: personal names and addresses are masked before anything is stored.
 
+## Windows desktop app
+
+Runs the same local app in its own window. Data goes to `%LOCALAPPDATA%\VanishTrace\data`, and
+the data key and email password go to the Windows keyring. On first start it asks for your
+email (SMTP) settings, which you can change later in the Settings tab.
+
+- Build: `powershell -ExecutionPolicy Bypass -File tools\build_desktop.ps1` creates
+  `dist\VanishTrace\VanishTrace.exe` and a zip of the folder.
+- Windows 11 Smart App Control blocks unsigned programs, including this build. Either sign the
+  exe, or start the same window from source: `.venv\Scripts\pythonw.exe -m backend.desktop`.
+- Android: not built; options are in `docs/android.md`.
+
 ## Scheduled re-scans
 
 On a scan's page, turn on a re-scan every 7, 14, 30 or 90 days. Each run uses the same scope

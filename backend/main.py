@@ -7,6 +7,7 @@ import os
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import audit
+from . import audit, email_setup
 from .assistant import chat as assistant_chat
 from .assistant import cloud_optin
 from .assistant import redact as redact_mod
@@ -26,7 +27,7 @@ from .auth import consent as consent_mod
 from .auth import otp, sessions
 from .auth.gate import ScanRejected, ScanRequest, authorize_scan
 from .clock import Clock, iso
-from .config import BIND_HOST, CONSENT_TTL_SECONDS, SESSION_TTL_SECONDS, Settings
+from .config import BIND_HOST, CONSENT_TTL_SECONDS, SESSION_TTL_SECONDS, Settings, secret
 from .crypto import Crypto, load_or_create_data_key
 from .db import Database
 from .devices import guides as device_security
@@ -107,6 +108,14 @@ class ScheduleIn(BaseModel):
 
 class SchedulePauseIn(BaseModel):
     paused: bool
+
+
+class EmailSetupIn(BaseModel):
+    host: str = Field(max_length=253)
+    port: int = 587
+    user: str | None = Field(default=None, max_length=254)
+    sender: str | None = Field(default=None, max_length=254)
+    password: str | None = Field(default=None, max_length=512)
 
 
 class StepIn(BaseModel):
@@ -204,10 +213,14 @@ def create_app(
     llm: LLMClient | None = None,
     cloud_llm: LLMClient | None = None,
     resolver=None,
+    mailer_factory=build_mailer,
+    set_smtp_password=email_setup.keyring_set_password,
 ) -> FastAPI:
     settings = settings or Settings()
+    email_setup.apply(settings)  # email set up from the app (desktop), unless env vars set it
     clock = clock or Clock()
-    mailer = mailer or build_mailer(settings)
+    # A holder, so email set up from the app takes effect without a restart.
+    mail = SimpleNamespace(current=mailer or mailer_factory(settings))
     if key_remover is None:
         # Only a key VanishTrace loaded itself can be removed from the keyring.
         key_remover = (
@@ -285,7 +298,7 @@ def create_app(
 
     def send(to: str, subject: str, body: str, attachments=()) -> None:
         try:
-            mailer.send(to, subject, body, attachments)
+            mail.current.send(to, subject, body, attachments)
         except MailerUnavailable as exc:
             raise HTTPException(503, str(exc)) from exc
 
@@ -300,10 +313,64 @@ def create_app(
     @app.get("/api/status")
     def status(user=Depends(current_user)):
         return {
-            "dev_mode": mailer.is_dev,
+            "dev_mode": mail.current.is_dev,
             "signed_in": user is not None,
             "consent_days": CONSENT_TTL_SECONDS // 86400,
+            "email_configured": getattr(mail.current, "configured", True),
         }
+
+    # ---- email setup (desktop) -------------------------------------------------------
+    # Allowed before the first sign-in (no account exists yet, so nobody else's codes can be
+    # redirected), and afterwards only for a signed-in user.
+
+    def may_set_up_email(user, c: sqlite3.Connection) -> None:
+        if user is None and c.execute("SELECT 1 FROM subject LIMIT 1").fetchone():
+            raise HTTPException(401, "Sign in to change the email settings.")
+
+    @app.get("/api/setup/email")
+    def email_setup_view(user=Depends(current_user), c: sqlite3.Connection = Depends(conn)):
+        may_set_up_email(user, c)
+        return email_setup.view(settings, bool(secret(email_setup.PASSWORD_NAME)))
+
+    @app.post("/api/setup/email")
+    def email_setup_save(
+        body: EmailSetupIn, user=Depends(current_user), c: sqlite3.Connection = Depends(conn)
+    ):
+        may_set_up_email(user, c)
+        cfg = email_setup.EmailConfig(
+            body.host.strip(), body.port, body.user or None, body.sender or None
+        )
+        try:
+            email_setup.save(settings, cfg, body.password or None, set_smtp_password)
+        except email_setup.SetupError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        mail.current = mailer_factory(settings)
+        with database.transaction() as t:
+            audit.record(
+                t,
+                clock,
+                user["email"] if user else "first-run",
+                "email_setup_saved",
+                host=cfg.host,
+                port=cfg.port,
+                password_changed=bool(body.password),
+            )
+        return email_setup.view(
+            settings, bool(body.password) or bool(secret(email_setup.PASSWORD_NAME))
+        )
+
+    @app.post("/api/setup/email/test")
+    def email_setup_test(user=Depends(current_user), c: sqlite3.Connection = Depends(conn)):
+        may_set_up_email(user, c)
+        to = settings.smtp_from or settings.smtp_user
+        if not to or "@" not in to:
+            raise HTTPException(422, "Set a From address first; the test email goes there.")
+        send(
+            to,
+            "VanishTrace test email",
+            "This is a test from VanishTrace. Email is set up correctly.",
+        )
+        return {"sent": True, "to": to}
 
     # ---- sign in (email OTP) ----------------------------------------------------------
 
@@ -322,12 +389,12 @@ def create_app(
                 f"Your VanishTrace sign-in code is {code}.\n\n"
                 "It expires in 10 minutes. If you did not ask for it, ignore this email.",
             )
-        return {"sent": True, "dev_outbox": mailer.is_dev}
+        return {"sent": True, "dev_outbox": mail.current.is_dev}
 
     @app.post("/api/auth/verify")
     def verify(body: VerifyIn, response: Response):
         email = email_or_422(body.email)
-        via = "dev_outbox" if mailer.is_dev else "email_otp"
+        via = "dev_outbox" if mail.current.is_dev else "email_otp"
         with database.transaction() as c:
             result = otp.check(c, crypto, clock, email, "login", body.code)
             if result == otp.OK:
@@ -398,7 +465,7 @@ def create_app(
         with database.transaction() as c:
             try:
                 consent_id, scope, text = consent_mod.create_request(
-                    c, clock, user, target, body.usernames, mailer.is_dev
+                    c, clock, user, target, body.usernames, mail.current.is_dev
                 )
                 code = otp.issue(c, crypto, clock, target, "consent", consent_id)
             except consent_mod.InvalidScope as exc:

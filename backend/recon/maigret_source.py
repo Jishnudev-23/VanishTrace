@@ -52,7 +52,9 @@ def maigret_command() -> list[str] | None:
     exe = shutil.which("maigret")
     if exe:
         return [exe]
-    if importlib.util.find_spec("maigret") is not None:
+    # In the packaged desktop app sys.executable is VanishTrace.exe itself: "-m maigret" would
+    # start a second copy of the app, so only an installed maigret command is used there.
+    if not getattr(sys, "frozen", False) and importlib.util.find_spec("maigret") is not None:
         return [sys.executable, "-m", "maigret"]
     return None
 
