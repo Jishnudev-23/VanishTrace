@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api.js";
 import Assistant from "./Assistant.jsx";
+import DesktopSettings from "./DesktopSettings.jsx";
 import Devices from "./Devices.jsx";
 import Domains from "./Domains.jsx";
 import EmailSetup from "./EmailSetup.jsx";
@@ -31,7 +32,7 @@ const NAV = [
   ["Manage", [
     ["consent", "Consent", "Permission from other people before you scan for them."],
     ["audit", "Audit log", "A tamper-evident record of what was done."],
-    ["settings", "Settings", "Email sending for sign-in codes and consent requests."],
+    ["settings", "Settings", "Notifications, running in the background, and email."],
   ]],
 ];
 const PAGES = Object.fromEntries(NAV.flatMap(([, items]) => items.map((i) => [i[0], i])));
@@ -574,7 +575,12 @@ export default function App() {
           {tab === "domains" && <Domains setNotice={setNotice} />}
           {tab === "devices" && <Devices setNotice={setNotice} />}
           {tab === "audit" && <AuditLog audit={audit} />}
-          {tab === "settings" && <EmailSetup onSaved={() => reload()} />}
+          {tab === "settings" && (
+            <>
+              <DesktopSettings />
+              <EmailSetup onSaved={() => reload()} />
+            </>
+          )}
         </main>
       </div>
     </div>

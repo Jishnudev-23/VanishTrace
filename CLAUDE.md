@@ -4,8 +4,9 @@
 Local-first digital footprint finder and eraser. Plan: VANISHTRACE_PLAN.md.
 
 ## Current phase
-Instant assistant answers, the exe check script and the dark/light console design: done (redesign
-pushed f0493f0). Next: the user runs docs/exe-test.md in the VM, then tray icon and notifications. Plan: VANISHTRACE_PLAN_V2.md. Update this line at the start of each phase.
+Instant assistant answers, the exe check script and the dark/light console design: done. The exe
+passed tools/check_desktop.ps1 in the user's VM (2027-01-02). Tray icon and notifications: done.
+Now: start with Windows, installer, GitHub builds, signing preparation. Plan: VANISHTRACE_PLAN_V2.md. Update this line at the start of each phase.
 
 ## Non-negotiable rules
 - Build one phase at a time. Run the tests, show the result, then wait for the user's OK.
@@ -70,6 +71,10 @@ pushed f0493f0). Next: the user runs docs/exe-test.md in the VM, then tray icon 
 - Desktop app (backend/desktop.py, packaging/, tools/build_desktop.ps1): pywebview window over
   the same 127.0.0.1 server. This PC has Smart App Control ON: the unsigned exe is blocked;
   test the launcher from source (pythonw -m backend.desktop). Never turn that setting off.
+- Tray (backend/tray.py): keep-running is off by default; closing always quits on Windows
+  shutdown, after data deletion, or without a visible icon. Notifications hold counts only.
+- "Delete my data" also removes email.json, desktop.json, the keyring email password (never in dev
+  mode: it belongs to the real app) and, when the window closes, the webview profile.
 - Email setup from the app (backend/email_setup.py): settings in data/email.json, password only
   in the keyring; env vars win; before the first account anyone, afterwards signed-in only.
 - Dashboard: sidebar navigation from NAV in App.jsx; Assistant stays mounted so a slow answer

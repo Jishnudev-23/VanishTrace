@@ -174,6 +174,11 @@ class ChatIn(BaseModel):
     ask_model: bool = False  # skip the instant answers and ask the model
 
 
+class DesktopIn(BaseModel):
+    background: bool
+    notify: bool
+
+
 class CloudSettingIn(BaseModel):
     enabled: bool
     notice_version: str | None = Field(default=None, max_length=40)
@@ -249,6 +254,7 @@ def create_app(
     app.state.settings = settings
     app.state.db = database
     app.state.wiped = False
+    app.state.desktop = None  # the desktop app puts its tray controller here
 
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
     app.add_middleware(
@@ -373,6 +379,44 @@ def create_app(
             "This is a test from VanishTrace. Email is set up correctly.",
         )
         return {"sent": True, "to": to}
+
+    # ---- desktop window: tray and notifications ------------------------------------------
+
+    def desktop_control():
+        if app.state.desktop is None:
+            raise HTTPException(404, "Only available in the VanishTrace desktop app.")
+        return app.state.desktop
+
+    @app.get("/api/desktop")
+    def desktop_view(user=Depends(require_user)):
+        control = app.state.desktop
+        if control is None:
+            return {"available": False}
+        return {
+            "available": True,
+            "tray": control.tray.ready,
+            "background": control.prefs.background,
+            "notify": control.prefs.notify,
+        }
+
+    @app.post("/api/desktop")
+    def desktop_save(body: DesktopIn, user=Depends(require_user)):
+        desktop_control().set(body.background, body.notify)
+        with database.transaction() as t:
+            audit.record(
+                t,
+                clock,
+                user["email"],
+                "desktop_settings_saved",
+                background=body.background,
+                notify=body.notify,
+            )
+        return desktop_view(user)
+
+    @app.post("/api/desktop/test")
+    def desktop_test(user=Depends(require_user)):
+        desktop_control().tray.notify("This is a test. Notifications show counts only.")
+        return {"sent": True}
 
     # ---- sign in (email OTP) ----------------------------------------------------------
 

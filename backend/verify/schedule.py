@@ -11,6 +11,7 @@ is then counted from that moment, never in a burst of missed runs.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sqlite3
 import threading
@@ -24,6 +25,7 @@ from ..db import Database
 INTERVALS = (7, 14, 30, 90)
 RETRY_AFTER = timedelta(hours=1)  # when a re-scan of the same scan is still running
 CHECK_EVERY_SECONDS = 60
+WATCH_EVERY_SECONDS = 5  # while a scheduled re-scan is running
 
 # Friendlier text for common gate refusals. Every refusal pauses the schedule (it will not fix
 # itself); only "a re-scan is already running" is retried later.
@@ -152,6 +154,8 @@ class Scheduler:
         self.db, self.clock, self.starter, self.enabled = db, clock, starter, enabled
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self.notify: Callable[[dict], None] | None = None  # set by the desktop app
+        self._watch: dict[int, int] = {}  # running re-scan id -> checks since it ended
 
     def tick(self) -> list[dict]:
         """Run every schedule that is due. Returns what happened, for tests and logs."""
@@ -183,7 +187,37 @@ class Scheduler:
                         error=type(exc).__name__,
                     )
                 results.append({"schedule_id": row["id"], "outcome": "error"})
+        for r in results:
+            if r["outcome"] == "ran":
+                self._watch[r["scan_id"]] = 0
+            elif r["outcome"] == "paused":
+                self._emit({"kind": "paused"})
         return results
+
+    def _emit(self, event: dict) -> None:
+        if self.notify is not None:
+            with contextlib.suppress(Exception):  # a notification must never stop a schedule
+                self.notify(event)
+
+    def check_finished(self) -> None:
+        """Report scheduled re-scans that have ended since the last check."""
+        if not self._watch or not self.enabled():
+            return
+        with self.db.connect() as conn:
+            for scan_id in list(self._watch):
+                counts = _counts(conn, scan_id)
+                if "status" not in counts:
+                    del self._watch[scan_id]
+                    self._emit({"kind": "finished", **counts})
+                    continue
+                row = conn.execute("SELECT status FROM scan WHERE id = ?", (scan_id,)).fetchone()
+                if row is not None and row["status"] in ("queued", "running"):
+                    continue
+                # The result is stored just after the scan ends, so allow a few checks.
+                self._watch[scan_id] += 1
+                if self._watch[scan_id] >= 3:
+                    del self._watch[scan_id]
+                    self._emit({"kind": "failed"})
 
     def _run_one(self, row: sqlite3.Row) -> dict:
         with self.db.connect() as conn:
@@ -240,8 +274,10 @@ class Scheduler:
 
     def start_background(self) -> None:
         def loop() -> None:
-            while not self._stop.wait(CHECK_EVERY_SECONDS):
-                self.tick()
+            while not self._stop.wait(WATCH_EVERY_SECONDS if self._watch else CHECK_EVERY_SECONDS):
+                with contextlib.suppress(Exception):  # e.g. the database is busy: try again later
+                    self.tick()
+                    self.check_finished()
 
         self.tick()  # catch up once at start-up
         self._thread = threading.Thread(target=loop, daemon=True, name="vt-scheduler")

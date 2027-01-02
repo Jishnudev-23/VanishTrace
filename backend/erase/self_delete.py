@@ -1,7 +1,9 @@
 """The last step of Full Erase: delete VanishTrace's own data.
 
 Removes the database (findings, consents, requests, and the audit log), the dev outbox, any
-erase backups, and the data encryption key in the OS keyring. With the key gone, encrypted
+erase backups, the email and desktop settings, the stored email password, and the data
+encryption key in the OS keyring. The desktop window's browser profile is removed when the app
+closes, because it is in use until then. With the key gone, encrypted
 leftovers (for example in a deleted database file a recovery tool finds) cannot be read.
 Plain-text parts of the database (email addresses, scan scope) are only as gone as any other
 deleted file, so the usual SSD caveat applies.
@@ -16,7 +18,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from ..config import KEYRING_SERVICE, Settings
+from .. import email_setup, tray
+from ..config import KEYRING_SERVICE, Settings, _flag
 from ..crypto import DATA_KEY_NAME
 from . import local_fs
 
@@ -24,7 +27,45 @@ PHRASE = "DELETE MY VANISHTRACE DATA"
 
 
 def default_key_remover() -> str:
-    """Delete the data key from the OS keyring. Returns what happened, in words."""
+    """Delete the data key and the email password from the OS keyring; say what happened."""
+    return f"{_remove_email_password()}{_remove_data_key()}"
+
+
+def _remove_email_password() -> str:
+    if _flag("VT_DEV_MODE"):
+        return ""  # a test copy sends no email; the stored password belongs to the real app
+    try:
+        import keyring
+
+        if keyring.get_password(KEYRING_SERVICE, email_setup.PASSWORD_NAME) is None:
+            return ""
+        keyring.delete_password(KEYRING_SERVICE, email_setup.PASSWORD_NAME)
+        return "The email password was deleted from the OS keyring. "
+    except Exception as exc:  # noqa: BLE001 - report, do not crash
+        return f"Could not delete the email password from the OS keyring ({type(exc).__name__}). "
+
+
+def remove_window_profile(settings: Settings, attempts: int = 20) -> bool:
+    """Delete the desktop window's profile (its cookie and cache) after the window closed.
+    WebView2 lets go of the files a moment later, so this tries for a few seconds."""
+    root = settings.data_dir.resolve()
+    path = root / "webview"
+    for _ in range(attempts):
+        if not os.path.lexists(path):
+            return True
+        item = local_fs.PlannedItem(
+            str(path), "tree", "vanishtrace_data", path.name, str(root), 0, 0
+        )
+        try:
+            local_fs.delete_item(item, local_fs.DeleteResult())
+        except (OSError, local_fs.UnsafeTarget):
+            pass
+        if os.path.lexists(path):
+            time.sleep(0.25)
+    return not os.path.lexists(path)
+
+
+def _remove_data_key() -> str:
     if os.environ.get(DATA_KEY_NAME):
         return (
             f"The data key comes from the {DATA_KEY_NAME} environment variable. Remove it "
@@ -50,6 +91,8 @@ def targets(settings: Settings) -> list[Path]:
         Path(f"{db}-journal"),
         settings.outbox_dir.resolve(),
         (settings.data_dir / "backups").resolve(),
+        (settings.data_dir / email_setup.FILE_NAME).resolve(),
+        (settings.data_dir / tray.FILE_NAME).resolve(),
     ]
 
 
@@ -64,7 +107,8 @@ def preview(settings: Settings) -> dict:
         "files": sum(i["files"] for i in items),
         "bytes": sum(i["bytes"] for i in items),
         "phrase": PHRASE,
-        "key": "The data encryption key in the OS keyring will be deleted too.",
+        "key": "The data encryption key and the email password in the OS keyring will be deleted "
+        "too.",
         "warning": (
             "This cannot be undone. Your findings, consents, erasure request letters, tracker "
             "entries and the audit log are deleted. Save any letters you still need first."

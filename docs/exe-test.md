@@ -18,7 +18,7 @@ Open PowerShell in that folder:
 powershell -ExecutionPolicy Bypass -File check_desktop.ps1 -Exe .\VanishTrace\VanishTrace.exe
 ```
 
-A window opens and closes by itself. The last line should be `All checks passed`. If not, copy
+A window opens and closes by itself, twice. The last line should be `All checks passed`. If not, copy
 the whole output. SmartScreen may show "Windows protected your PC" for a file copied from
 another computer. That is expected for an unsigned program.
 
@@ -36,8 +36,11 @@ $env:VT_DEV_MODE = "1"; $env:VT_DATA_DIR = "$env:TEMP\vt-manual"; .\VanishTrace\
    without Ollama.
 4. Report: create a report and download the PDF.
 5. Devices: click a link. It should open in the normal browser, not in the app.
-6. Start the exe again while it is open: it should say that it is already running.
+6. Settings: click "Send a test notification". It should appear near the clock.
 7. Close the window. VanishTrace should disappear from Task Manager.
+8. Start it again, switch on "Keep running when I close the window" in Settings, and close the
+   window. The shield icon should stay near the clock (perhaps behind the ^ arrow). Double-click it
+   to open the window, then right-click it and choose Quit.
 
 Do not run a real erase in this test. That is `docs/forensic-test.md`.
 

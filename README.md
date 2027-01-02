@@ -173,6 +173,8 @@ email (SMTP) settings, which you can change later in the Settings tab.
   `dist\VanishTrace\VanishTrace.exe` and a zip of the folder.
 - Windows 11 Smart App Control blocks unsigned programs, including this build. Either sign the
   exe, or start the same window from source: `.venv\Scripts\pythonw.exe -m backend.desktop`.
+- Settings has "Keep running when I close the window" (off by default) and notifications about
+  scheduled re-scans. Quit from the shield icon near the clock.
 - Test the built exe on a VM: `docs/exe-test.md` (uses `tools/check_desktop.ps1`).
 - Android: not built; options are in `docs/android.md`.
 

@@ -64,6 +64,34 @@ if ($status) {
     Write-Check "Port is free again" (-not (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue))
   }
 }
+# Second part: "keep running when I close the window".
+function Get-AppWindow($Process) {
+  $ids = @($Process.Id) + @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($Process.Id)" | ForEach-Object { $_.ProcessId })
+  Get-Process -Id $ids -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq "VanishTrace" } | Select-Object -First 1
+}
+function Wait-Until([scriptblock]$Test, [int]$Seconds = 20) {
+  for ($i = 0; $i -lt $Seconds * 2; $i++) { if (& $Test) { return $true }; Start-Sleep -Milliseconds 500 }
+  return $false
+}
+if ($status -and $app.HasExited) {
+  [IO.File]::WriteAllText((Join-Path $data "desktop.json"), '{"background": true, "notify": true}')
+  $app = Start-Process @start
+  if (Wait-Until { Get-AppWindow $app } 40) {
+    Start-Sleep -Seconds 3
+    [void](Get-AppWindow $app).CloseMainWindow()
+    $hidden = Wait-Until { -not (Get-AppWindow $app) }
+    Start-Sleep -Seconds 2
+    $alive = $false
+    try { $alive = [bool](Invoke-RestMethod "$url/api/status" -TimeoutSec 5) } catch { }
+    Write-Check "Keeps running in the tray when chosen" ($hidden -and $alive -and -not $app.HasExited)
+    $second = Start-Process @start
+    $back = Wait-Until { Get-AppWindow $app }
+    Write-Check "Starting it again brings the window back" ($back -and $second.WaitForExit(15000))
+  } else { Write-Check "Opens a second time" $false }
+  # Stop only the copy this script started (it is set to keep running).
+  $ids = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id)" | Where-Object { $_.Name -match "^(VanishTrace|pythonw?)\.exe$" } | ForEach-Object { $_.ProcessId }) + @($app.Id)
+  Stop-Process -Id $ids -Force -ErrorAction SilentlyContinue
+}
 $log = Join-Path $data "vanishtrace.log"
 if ($script:failed -and (Test-Path $log)) { "--- end of vanishtrace.log"; Get-Content $log -Tail 20 }
 "Test data folder (safe to delete after the app is closed): $data"

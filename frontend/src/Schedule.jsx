@@ -77,7 +77,7 @@ export default function ScheduleBox({ scan, setNotice }) {
             Turn on
           </button>
           <div className="muted">
-            Runs while VanishTrace is open; a run missed while it was closed happens once at the
+            Runs while VanishTrace is open or in the tray (see Settings); a run missed while it was closed happens once at the
             next start. A target's scan needs their consent to still be valid.
           </div>
         </>

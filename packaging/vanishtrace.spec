@@ -9,6 +9,7 @@ hidden = (
     + collect_submodules("uvicorn")
     + collect_submodules("keyring.backends")
     + collect_submodules("dns")
+    + ["pystray._win32"]
 )
 
 a = Analysis(

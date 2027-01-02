@@ -3,8 +3,9 @@
 - Data lives in %LOCALAPPDATA%\\VanishTrace\\data (VT_DATA_DIR overrides it). The data key
   stays in the Windows keyring, as before.
 - The server still binds to 127.0.0.1 only, on port 8765 or, if that is busy, a free port.
-- One copy at a time: a second start shows a message and exits.
-- Closing the window stops the server and the re-scan scheduler.
+- One copy at a time: a second start brings the first one's window back and exits.
+- Closing the window stops the server and the re-scan scheduler, unless the user chose to keep
+  VanishTrace running in the tray (see tray.py).
 
 Run from source with: .venv/Scripts/python -m backend.desktop
 """
@@ -20,6 +21,7 @@ import time
 from pathlib import Path
 
 from .config import BIND_HOST, Settings
+from .tray import Controller, ShowSignal
 
 APP_NAME = "VanishTrace"
 LOCK_NAME = "vanishtrace.lock"
@@ -132,8 +134,10 @@ def main() -> int:
     data_dir.mkdir(parents=True, exist_ok=True)
     redirect_output(data_dir)
     lock = SingleInstance(data_dir)
+    signal = ShowSignal(data_dir)
     if not lock.acquire():
-        message_box("VanishTrace is already running. Look for its window on the taskbar.")
+        if not signal.send():
+            message_box("VanishTrace is already running. Look for its icon near the clock.")
         return 0
     try:
         from .main import create_app
@@ -143,23 +147,37 @@ def main() -> int:
         app = create_app(settings)
         server = Server(app, settings.port)
         server.start()
-        app.state.scheduler.start_background()  # scheduled re-scans run while the window is open
+        control = Controller(data_dir, wiped=lambda: app.state.wiped)
+        app.state.desktop = control
         try:
             import webview
 
+            control.tray.start()
+            app.state.scheduler.notify = control.on_event
+            app.state.scheduler.start_background()  # scheduled re-scans run while the app runs
+
             webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True  # platform pages, guides
             webview.settings["ALLOW_DOWNLOADS"] = True  # reports (HTML/PDF)
-            webview.create_window(
+            window = webview.create_window(
                 APP_NAME,
                 f"http://{BIND_HOST}:{settings.port}/",
                 width=WINDOW_SIZE[0],
                 height=WINDOW_SIZE[1],
                 min_size=MIN_SIZE,
             )
+            window.events.closing += control.on_closing
+            control.window = window
+            signal.listen(control.open)
             webview.start(private_mode=False, storage_path=str(data_dir / "webview"))
         finally:
+            signal.stop()
+            control.tray.stop()
             app.state.scheduler.stop()
             server.stop()
+            if app.state.wiped:  # "delete my data": the window's own profile goes last
+                from .erase.self_delete import remove_window_profile
+
+                remove_window_profile(settings)
     except Exception as exc:  # noqa: BLE001 - show the reason instead of vanishing silently
         message_box(f"VanishTrace could not start:\n\n{exc}")
         raise
