@@ -14,6 +14,7 @@ import sqlite3
 from datetime import date, timedelta
 from typing import Any
 
+from .. import __version__
 from ..auth import consent as consent_mod
 from ..clock import Clock, iso
 from ..crypto import Crypto
@@ -86,7 +87,7 @@ def mask_finding_value(type_: str, value: str, detail: dict) -> str:
 
 def tool_versions() -> dict[str, str]:
     out = {
-        "vanishtrace": "0.1.0",
+        "vanishtrace": __version__,
         "python": platform.python_version(),
         "sqlite": sqlite3.sqlite_version,
     }

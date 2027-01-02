@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
@@ -17,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import audit, email_setup
+from . import __version__, audit, email_setup, updates
 from .assistant import chat as assistant_chat
 from .assistant import cloud_optin
 from .assistant import instant as instant_mod
@@ -177,6 +178,7 @@ class ChatIn(BaseModel):
 class DesktopIn(BaseModel):
     background: bool
     notify: bool
+    startup: bool | None = None  # None: leave "start with Windows" as it is
 
 
 class CloudSettingIn(BaseModel):
@@ -250,7 +252,7 @@ def create_app(
     backup_root = settings.data_dir / "backups"
     runner = ScanRunner(database, crypto, clock, plugins, http_factory, inline=inline_scans)
 
-    app = FastAPI(title="VanishTrace", version="0.1.0")
+    app = FastAPI(title="VanishTrace", version=__version__)
     app.state.settings = settings
     app.state.db = database
     app.state.wiped = False
@@ -397,11 +399,20 @@ def create_app(
             "tray": control.tray.ready,
             "background": control.prefs.background,
             "notify": control.prefs.notify,
+            "startup": control.startup.view(),
         }
 
     @app.post("/api/desktop")
     def desktop_save(body: DesktopIn, user=Depends(require_user)):
-        desktop_control().set(body.background, body.notify)
+        control = desktop_control()
+        if body.startup is not None:
+            try:
+                control.startup.set(body.startup)
+            except OSError as exc:
+                raise HTTPException(
+                    500, "Windows did not allow changing the startup entry."
+                ) from exc
+        control.set(body.background, body.notify)
         with database.transaction() as t:
             audit.record(
                 t,
@@ -410,6 +421,7 @@ def create_app(
                 "desktop_settings_saved",
                 background=body.background,
                 notify=body.notify,
+                startup=control.startup.view()["enabled"],
             )
         return desktop_view(user)
 
@@ -417,6 +429,13 @@ def create_app(
     def desktop_test(user=Depends(require_user)):
         desktop_control().tray.notify("This is a test. Notifications show counts only.")
         return {"sent": True}
+
+    @app.post("/api/updates/check")
+    def updates_check(user=Depends(require_user)):
+        try:
+            return updates.check(http_factory)
+        except updates.UpdateError as exc:
+            raise HTTPException(502, str(exc)) from exc
 
     # ---- sign in (email OTP) ----------------------------------------------------------
 
@@ -1165,6 +1184,9 @@ def create_app(
         result = self_delete.run(settings, key_remover)
         if result["ok"]:
             app.state.wiped = True
+            if app.state.desktop is not None:
+                with contextlib.suppress(OSError):
+                    app.state.desktop.startup.set(False)
         return {"dry_run": False, **result}
 
     # ---- Verification and report (Phase 6) ---------------------------------------------

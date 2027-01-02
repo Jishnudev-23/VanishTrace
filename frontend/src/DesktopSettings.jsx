@@ -1,8 +1,59 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
 
-// Tray and notification switches. Shown only inside the desktop app.
 export default function DesktopSettings() {
+  return (
+    <>
+      <Background />
+      <Updates />
+    </>
+  );
+}
+
+function Updates() {
+  const [state, setState] = useState({});
+  const check = async () => {
+    setState({ busy: true });
+    try {
+      setState({ result: await api.checkUpdates() });
+    } catch (e) {
+      setState({ error: e.message });
+    }
+  };
+  const r = state.result;
+  return (
+    <section className="panel narrow">
+      <h2>Updates</h2>
+      <p className="muted small">
+        Asks GitHub for the newest version, only when you press the button. Nothing is downloaded or
+        installed by itself.
+      </p>
+      <button className="secondary" disabled={state.busy} onClick={check}>
+        {state.busy ? "Checking…" : "Check for updates"}
+      </button>
+      {state.error && <div className="notice error">{state.error}</div>}
+      {r && (
+        <div className={`notice ${r.newer ? "warn" : "ok"}`}>
+          {r.newer ? (
+            <>
+              Version {r.latest} is available (you have {r.current}).{" "}
+              <a href={r.url} target="_blank" rel="noreferrer">
+                Open the release page
+              </a>
+            </>
+          ) : r.latest ? (
+            `You have the newest version (${r.current}).`
+          ) : (
+            `You have version ${r.current}. No release has been published yet.`
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// Tray and notification switches. Shown only inside the desktop app.
+function Background() {
   const [view, setView] = useState(null);
   const [notice, setNotice] = useState(null);
   const fail = (e) => setNotice({ kind: "error", text: e.message });
@@ -15,7 +66,7 @@ export default function DesktopSettings() {
     setNotice(null);
     const next = { ...view, ...change };
     try {
-      setView(await api.saveDesktop(next.background, next.notify));
+      setView(await api.saveDesktop(next.background, next.notify, change.startup));
     } catch (e) {
       fail(e);
     }
@@ -38,9 +89,26 @@ export default function DesktopSettings() {
         Keep running when I close the window
       </label>
       <p className="muted small">
-        Scheduled re-scans keep running. Open or quit VanishTrace from its icon near the clock. It does
-        not start with Windows.
+        Scheduled re-scans keep running. Open or quit VanishTrace from its icon near the clock.
       </p>
+      {view.startup.available && (
+        <>
+          <label className="inline">
+            <input
+              type="checkbox"
+              checked={view.startup.enabled}
+              onChange={(e) => save({ startup: e.target.checked })}
+            />
+            Start with Windows
+          </label>
+          <p className="muted small">Starts hidden, as the icon near the clock.</p>
+          {view.startup.blocked && (
+            <p className="notice warn">
+              Windows has this switched off. Turn VanishTrace on under Task Manager, Startup apps.
+            </p>
+          )}
+        </>
+      )}
       <label className="inline">
         <input type="checkbox" checked={view.notify} onChange={(e) => save({ notify: e.target.checked })} />
         Notify me about scheduled re-scans

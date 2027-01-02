@@ -75,8 +75,15 @@ function Wait-Until([scriptblock]$Test, [int]$Seconds = 20) {
 }
 if ($status -and $app.HasExited) {
   [IO.File]::WriteAllText((Join-Path $data "desktop.json"), '{"background": true, "notify": true}')
-  $app = Start-Process @start
-  if (Wait-Until { Get-AppWindow $app } 40) {
+  # Start hidden, the way "start with Windows" does, then open it with a normal start.
+  $app = Start-Process -FilePath $Exe -ArgumentList ($Arguments + "--background") -PassThru
+  $up = Wait-Until { try { [bool](Invoke-RestMethod "$url/api/status" -TimeoutSec 2) } catch { $false } } 40
+  Start-Sleep -Seconds 6
+  Write-Check "Starts hidden in the background" ($up -and -not (Get-AppWindow $app) -and -not $app.HasExited)
+  $opener = Start-Process @start
+  $shown = Wait-Until { Get-AppWindow $app }
+  Write-Check "A normal start opens the hidden window" ($shown -and $opener.WaitForExit(15000))
+  if ($shown) {
     Start-Sleep -Seconds 3
     [void](Get-AppWindow $app).CloseMainWindow()
     $hidden = Wait-Until { -not (Get-AppWindow $app) }
@@ -87,7 +94,7 @@ if ($status -and $app.HasExited) {
     $second = Start-Process @start
     $back = Wait-Until { Get-AppWindow $app }
     Write-Check "Starting it again brings the window back" ($back -and $second.WaitForExit(15000))
-  } else { Write-Check "Opens a second time" $false }
+  }
   # Stop only the copy this script started (it is set to keep running).
   $ids = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id)" | Where-Object { $_.Name -match "^(VanishTrace|pythonw?)\.exe$" } | ForEach-Object { $_.ProcessId }) + @($app.Id)
   Stop-Process -Id $ids -Force -ErrorAction SilentlyContinue

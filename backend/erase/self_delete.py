@@ -65,6 +65,25 @@ def remove_window_profile(settings: Settings, attempts: int = 20) -> bool:
     return not os.path.lexists(path)
 
 
+def remove_program_files(settings: Settings) -> bool:
+    """After the app has closed: its log and lock file, then the folder itself if it is empty."""
+    root = settings.data_dir.resolve()
+    for name in ("vanishtrace.log", "vanishtrace.lock"):
+        path = root / name
+        item = local_fs.PlannedItem(str(path), "file", "vanishtrace_data", name, str(root), 0, 0)
+        try:
+            local_fs.delete_item(item, local_fs.DeleteResult())
+        except (OSError, local_fs.UnsafeTarget):
+            pass
+        if os.path.lexists(path):
+            return False
+    try:
+        root.rmdir()  # refuses if anything the user put there is left
+    except OSError:
+        pass
+    return True
+
+
 def _remove_data_key() -> str:
     if os.environ.get(DATA_KEY_NAME):
         return (

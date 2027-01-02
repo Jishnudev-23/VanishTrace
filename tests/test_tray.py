@@ -10,9 +10,24 @@ import pytest
 from backend import tray
 from backend.config import Settings
 from backend.erase import self_delete
+from backend.startup import Startup
 from tests.conftest import Harness
 from tests.test_schedule import schedule
 from tests.test_verification import github_case
+
+
+class FakeRegistry:
+    def __init__(self):
+        self.values = {}
+
+    def get(self, key, name):
+        return self.values.get((key, name))
+
+    def set(self, key, name, value):
+        self.values[(key, name)] = value
+
+    def delete(self, key, name):
+        self.values.pop((key, name), None)
 
 
 class FakeTray:
@@ -34,6 +49,7 @@ class FakeWindow:
 def controller(path, wiped=False, shutting_down=False):
     c = tray.Controller(path, wiped=lambda: wiped, shutting_down=lambda: shutting_down)
     c.tray, c.window = FakeTray(), FakeWindow()
+    c.startup = Startup(FakeRegistry(), available=False)
     return c
 
 
@@ -152,7 +168,12 @@ def test_settings_api(h, tmp_path):
     assert h.client.post("/api/desktop", json=body).status_code == 404
     h.app.state.desktop = c = controller(h.settings.data_dir)
     r = h.client.post("/api/desktop", json=body)
-    assert r.json() == {"available": True, "tray": True, **body}
+    assert r.json() == {
+        "available": True,
+        "tray": True,
+        "startup": {"available": False, "enabled": False, "blocked": False},
+        **body,
+    }
     assert json.loads((h.settings.data_dir / tray.FILE_NAME).read_text()) == body
     assert h.client.post("/api/desktop/test").status_code == 200 and len(c.tray.sent) == 1
     h.client.cookies.clear()

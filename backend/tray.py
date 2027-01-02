@@ -15,9 +15,12 @@ import hashlib
 import json
 import sys
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
+
+from .startup import Startup
 
 APP_NAME = "VanishTrace"
 FILE_NAME = "desktop.json"
@@ -154,6 +157,7 @@ class Controller:
         self.data_dir, self.wiped, self.shutting_down = data_dir, wiped, shutting_down
         self.prefs = load_prefs(data_dir)
         self.tray = Tray(self.open, self.quit)
+        self.startup = Startup()
         self.window = None
         self.quitting = False
         self._told = False
@@ -196,6 +200,14 @@ class Controller:
             with contextlib.suppress(Exception):  # the window may be closing right now
                 self.window.restore()
                 self.window.show()
+
+    def open_if_no_tray(self, seconds: float = 10.0) -> None:
+        """After a hidden start: without an icon the user could not reach the app."""
+        deadline = time.monotonic() + seconds
+        while not self.tray.ready and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if not self.tray.ready:
+            self.open()
 
     def quit(self) -> None:
         self.quitting = True

@@ -7,6 +7,9 @@
 - Closing the window stops the server and the re-scan scheduler, unless the user chose to keep
   VanishTrace running in the tray (see tray.py).
 
+Options: --background starts hidden in the tray (used by "start with Windows");
+--remove-data "<phrase>" deletes VanishTrace's own data (used by the uninstaller).
+
 Run from source with: .venv/Scripts/python -m backend.desktop
 """
 
@@ -21,6 +24,7 @@ import time
 from pathlib import Path
 
 from .config import BIND_HOST, Settings
+from .startup import BACKGROUND_ARG
 from .tray import Controller, ShowSignal
 
 APP_NAME = "VanishTrace"
@@ -129,16 +133,49 @@ class Server:
         self.thread.join(timeout=10)
 
 
-def main() -> int:
+def announce_running() -> None:
+    """A named mutex, so the installer and uninstaller can tell that the app is open."""
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.kernel32.CreateMutexW(None, False, "VanishTraceRunning")  # held until exit
+
+
+def remove_data(data_dir: Path, phrase: str, key_remover=None) -> int:
+    """For the uninstaller. 0: deleted, 1: something is left, 2: wrong phrase, 3: app is open."""
+    from .erase import self_delete
+
+    if phrase != self_delete.PHRASE:
+        return 2
+    if not data_dir.exists():
+        return 0
+    lock = SingleInstance(data_dir)
+    if not lock.acquire():
+        return 3
+    settings = Settings(data_dir=data_dir)
+    try:
+        ok = self_delete.run(settings, key_remover or self_delete.default_key_remover)["ok"]
+        ok = self_delete.remove_window_profile(settings) and ok
+    finally:
+        lock.release()
+    return 0 if self_delete.remove_program_files(settings) and ok else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     data_dir = default_data_dir()
+    if argv[:1] == ["--remove-data"]:
+        return remove_data(data_dir, " ".join(argv[1:]))
+    hidden = BACKGROUND_ARG in argv
     data_dir.mkdir(parents=True, exist_ok=True)
     redirect_output(data_dir)
     lock = SingleInstance(data_dir)
     signal = ShowSignal(data_dir)
     if not lock.acquire():
-        if not signal.send():
+        if not hidden and not signal.send():
             message_box("VanishTrace is already running. Look for its icon near the clock.")
         return 0
+    announce_running()
     try:
         from .main import create_app
 
@@ -164,11 +201,16 @@ def main() -> int:
                 width=WINDOW_SIZE[0],
                 height=WINDOW_SIZE[1],
                 min_size=MIN_SIZE,
+                hidden=hidden,
             )
             window.events.closing += control.on_closing
             control.window = window
             signal.listen(control.open)
-            webview.start(private_mode=False, storage_path=str(data_dir / "webview"))
+            webview.start(
+                control.open_if_no_tray if hidden else None,
+                private_mode=False,
+                storage_path=str(data_dir / "webview"),
+            )
         finally:
             signal.stop()
             control.tray.stop()

@@ -22,6 +22,18 @@ A window opens and closes by itself, twice. The last line should be `All checks 
 the whole output. SmartScreen may show "Windows protected your PC" for a file copied from
 another computer. That is expected for an unsigned program.
 
+### The installer
+On a clean VM (VanishTrace never used there), also copy `VanishTrace-setup.exe` and
+`tools\check_installer.ps1`, keep `check_desktop.ps1` next to it, and run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File check_installer.ps1 -Setup .\VanishTrace-setup.exe
+```
+
+It installs, checks and uninstalls by itself. Then install once by hand, switch on "Start with
+Windows" in Settings, restart the VM and look for the shield icon. Uninstall from Windows
+Settings and try both choices: keep the data, and type the phrase to delete it.
+
 ## 3. Look at it yourself
 Start it with test sign-in, so no email setup is needed:
 

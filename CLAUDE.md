@@ -6,7 +6,8 @@ Local-first digital footprint finder and eraser. Plan: VANISHTRACE_PLAN.md.
 ## Current phase
 Instant assistant answers, the exe check script and the dark/light console design: done. The exe
 passed tools/check_desktop.ps1 in the user's VM (2027-01-02). Tray icon and notifications: done.
-Now: start with Windows, installer, GitHub builds, signing preparation. Plan: VANISHTRACE_PLAN_V2.md. Update this line at the start of each phase.
+Start with Windows,
+installer, GitHub builds, update check: done. Open for the user: VM check, licence, signing (docs/release.md). Plan: VANISHTRACE_PLAN_V2.md. Update this line at the start of each phase.
 
 ## Non-negotiable rules
 - Build one phase at a time. Run the tests, show the result, then wait for the user's OK.
@@ -75,6 +76,12 @@ Now: start with Windows, installer, GitHub builds, signing preparation. Plan: VA
   shutdown, after data deletion, or without a visible icon. Notifications hold counts only.
 - "Delete my data" also removes email.json, desktop.json, the keyring email password (never in dev
   mode: it belongs to the real app) and, when the window closes, the webview profile.
+- Release (docs/release.md): .github/workflows/build.yml tests every push and checks the real exe
+  and installer; a v* tag makes a DRAFT release, the user publishes. Version lives in
+  backend/__init__.py, pyproject.toml and frontend/package.json (a test compares them).
+- Start with Windows (backend/startup.py) only in the built app, off by default. The uninstaller
+  deletes data only after the typed phrase, through `VanishTrace.exe --remove-data`.
+- Updates: a button only, no download. No auto-update until releases are signed.
 - Email setup from the app (backend/email_setup.py): settings in data/email.json, password only
   in the keyring; env vars win; before the first account anyone, afterwards signed-in only.
 - Dashboard: sidebar navigation from NAV in App.jsx; Assistant stays mounted so a slow answer

@@ -171,10 +171,15 @@ email (SMTP) settings, which you can change later in the Settings tab.
 
 - Build: `powershell -ExecutionPolicy Bypass -File tools\build_desktop.ps1` creates
   `dist\VanishTrace\VanishTrace.exe` and a zip of the folder.
+- Installer: add `-Installer` to the build command (needs Inno Setup 6) for
+  `dist\VanishTrace-setup.exe`. It installs for the current user, without administrator rights.
+  Uninstalling keeps your data unless you type the phrase to delete it.
+- GitHub builds, tests and checks both on every push. Making a release: `docs/release.md`.
 - Windows 11 Smart App Control blocks unsigned programs, including this build. Either sign the
   exe, or start the same window from source: `.venv\Scripts\pythonw.exe -m backend.desktop`.
 - Settings has "Keep running when I close the window" (off by default) and notifications about
-  scheduled re-scans. Quit from the shield icon near the clock.
+  scheduled re-scans. Quit from the shield icon near the clock. The built app also offers "Start
+  with Windows" (off by default) and a "Check for updates" button, which downloads nothing.
 - Test the built exe on a VM: `docs/exe-test.md` (uses `tools/check_desktop.ps1`).
 - Android: not built; options are in `docs/android.md`.
 

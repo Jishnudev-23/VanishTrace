@@ -1,0 +1,90 @@
+# Tests every push. Builds and checks the Windows app and installer. A tag like v0.1.0 also
+# creates a DRAFT release with the files attached; a person publishes it after testing it.
+name: Build
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: "requirements*.txt" }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: python -m pip install -q -r requirements-dev.txt -r requirements-desktop.txt
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - run: python -m ruff check .
+      - run: python -m ruff format --check .
+      - run: python -m pytest -q
+
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: "requirements*.txt" }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - name: Tag matches the version in the code
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          $version = python -c "import backend; print(backend.__version__)"
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Tag $env:GITHUB_REF_NAME, but the code says $version" }
+      - run: npm ci
+        working-directory: frontend
+      - run: python -m venv .venv
+      - name: Build the app and the installer
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_desktop.ps1 -Installer
+      - name: Install, check and uninstall
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\check_installer.ps1 -Setup dist\VanishTrace-setup.exe
+      - name: Checksums
+        run: |
+          Get-FileHash dist\VanishTrace-setup.exe, dist\VanishTrace-windows.zip -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content dist\SHA256SUMS.txt
+          Get-Content dist\SHA256SUMS.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: VanishTrace-windows
+          path: |
+            dist/VanishTrace-setup.exe
+            dist/VanishTrace-windows.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: VanishTrace-windows, path: files }
+      - name: Create a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" files/* --draft --verify-tag \
+            --title "VanishTrace ${GITHUB_REF_NAME#v}" \
+            --notes "Windows 10/11 (64-bit). These files are not signed yet, so Windows may warn about them or block them. Check downloads against SHA256SUMS.txt."

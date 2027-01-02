@@ -74,7 +74,9 @@ export const api = {
   emailSetup: () => call("GET", "/api/setup/email"),
   saveEmailSetup: (f) => call("POST", "/api/setup/email", f),
   desktop: () => call("GET", "/api/desktop"),
-  saveDesktop: (background, notify) => call("POST", "/api/desktop", { background, notify }),
+  saveDesktop: (background, notify, startup) =>
+    call("POST", "/api/desktop", { background, notify, startup }),
+  checkUpdates: () => call("POST", "/api/updates/check"),
   testNotification: () => call("POST", "/api/desktop/test"),
   testEmail: () => call("POST", "/api/setup/email/test"),
   devicesGuide: () => call("GET", "/api/devices/guide"),
