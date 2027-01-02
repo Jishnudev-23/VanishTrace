@@ -69,8 +69,8 @@ export const api = {
   pauseSchedule: (id, paused) => call("POST", `/api/schedules/${id}/pause`, { paused }),
   deleteSchedule: (id) => call("DELETE", `/api/schedules/${id}`),
   assistantStatus: () => call("GET", "/api/assistant/status"),
-  assistantChat: (message, history, style, use_cloud = false) =>
-    call("POST", "/api/assistant/chat", { message, history, style, use_cloud }),
+  assistantChat: (message, history, style, use_cloud = false, ask_model = false) =>
+    call("POST", "/api/assistant/chat", { message, history, style, use_cloud, ask_model }),
   emailSetup: () => call("GET", "/api/setup/email"),
   saveEmailSetup: (f) => call("POST", "/api/setup/email", f),
   testEmail: () => call("POST", "/api/setup/email/test"),

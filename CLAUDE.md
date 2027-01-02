@@ -4,8 +4,8 @@
 Local-first digital footprint finder and eraser. Plan: VANISHTRACE_PLAN.md.
 
 ## Current phase
-Dashboard redesign and assistant fixes: done (desktop app pushed
-f185172). Next: built-in assistant answers (proposed), test the exe in the VM, then tray icon and notifications. Plan: VANISHTRACE_PLAN_V2.md. Update this line at the start of each phase.
+Instant assistant answers, the exe check script and the dark/light console design: done (redesign
+pushed f0493f0). Next: the user runs docs/exe-test.md in the VM, then tray icon and notifications. Plan: VANISHTRACE_PLAN_V2.md. Update this line at the start of each phase.
 
 ## Non-negotiable rules
 - Build one phase at a time. Run the tests, show the result, then wait for the user's OK.
@@ -74,6 +74,10 @@ f185172). Next: built-in assistant answers (proposed), test the exe in the VM, t
   in the keyring; env vars win; before the first account anyone, afterwards signed-in only.
 - Dashboard: sidebar navigation from NAV in App.jsx; Assistant stays mounted so a slow answer
   survives a page change; model replies go through RichText.jsx (never HTML or links).
+- Instant answers (backend/assistant/instant.py): strict whole-question patterns answered from
+  the DB before any model; read only. Tests about the model must send ask_model=True.
+- Design: colours only as CSS variables in style.css (dark default, light via data-theme). Risk
+  colours always with a label. A mock-only scan shows its scores labelled as test data.
 - No broker opt-out URLs are shipped (they go stale); users add their own, search link offered.
 - Python edits of files with non-ASCII text: always read/write with encoding="utf-8"
   (this PC's default is cp1252).

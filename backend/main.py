@@ -20,6 +20,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import audit, email_setup
 from .assistant import chat as assistant_chat
 from .assistant import cloud_optin
+from .assistant import instant as instant_mod
 from .assistant import redact as redact_mod
 from .assistant import tools as assistant_tools
 from .assistant.llm import CloudOllamaClient, LLMClient, OllamaClient
@@ -170,6 +171,7 @@ class ChatIn(BaseModel):
     history: list[dict] = Field(default_factory=list, max_length=40)
     style: str = Field(default="simple", pattern=r"^(simple|technical)$")
     use_cloud: bool = False  # local unless the user chose the cloud for this chat
+    ask_model: bool = False  # skip the instant answers and ask the model
 
 
 class CloudSettingIn(BaseModel):
@@ -1224,6 +1226,26 @@ def create_app(
     @app.post("/api/assistant/chat")
     def assistant(body: ChatIn, user=Depends(require_user)):
         with database.connect() as c:
+            ctx = assistant_tools.ToolContext(
+                c,
+                crypto,
+                clock,
+                user,
+                scan_starter=lambda **kw: start_existing_scope(user, **kw),
+            )
+            # Common questions are answered from the database: no model, nothing sent.
+            quick = None if body.ask_model else instant_mod.answer(ctx, body.message)
+            if quick:
+                return {
+                    "reply": quick.reply,
+                    "guard_note": None,
+                    "proposals": quick.proposals,
+                    "tools_used": [],
+                    "refused": [],
+                    "model": None,
+                    "cloud": False,
+                    "instant": True,
+                }
             if body.use_cloud:
                 if not cloud_optin.get(c, user)["enabled"]:
                     raise HTTPException(
@@ -1242,13 +1264,6 @@ def create_app(
                 if not status["available"]:
                     raise HTTPException(503, status["error"])
                 model = llm
-            ctx = assistant_tools.ToolContext(
-                c,
-                crypto,
-                clock,
-                user,
-                scan_starter=lambda **kw: start_existing_scope(user, **kw),
-            )
             result = assistant_chat.run(model, ctx, body.history, body.message, body.style)
             if body.use_cloud:
                 audit.record(
@@ -1267,6 +1282,7 @@ def create_app(
             "refused": result.refused,
             "model": status["model"],
             "cloud": body.use_cloud,
+            "instant": False,
         }
 
     # ---- Reports (Addition B) ------------------------------------------------------------

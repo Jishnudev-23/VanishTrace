@@ -14,6 +14,7 @@ const TOOL_LABELS = {
   propose_action: "a suggestion",
 };
 
+// The server answers these from the stored data, without a model.
 const STARTERS = [
   "What should I remove first?",
   "Explain my highest-risk finding in simple words.",
@@ -69,7 +70,7 @@ export default function Assistant({ setTab, setNotice, question }) {
     if (box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [messages, busy]);
 
-  const send = async (text) => {
+  const send = async (text, askModel = false) => {
     const q = text.trim();
     if (!q || busy) return;
     const history = messages.map((m) => ({ role: m.role, content: m.content }));
@@ -78,10 +79,10 @@ export default function Assistant({ setTab, setNotice, question }) {
     setBusy(true);
     const t0 = Date.now();
     try {
-      const r = await api.assistantChat(q, history, style, useCloud);
+      const r = await api.assistantChat(q, history, style, useCloud, askModel);
       setMessages((m) => [
         ...m,
-        { role: "assistant", content: r.reply, guard: r.guard_note, proposals: r.proposals, tools: r.tools_used, refused: r.refused, cloud: r.cloud, secs: Math.round((Date.now() - t0) / 1000) },
+        { role: "assistant", content: r.reply, guard: r.guard_note, proposals: r.proposals, tools: r.tools_used, refused: r.refused, cloud: r.cloud, instant: r.instant, question: q, secs: Math.round((Date.now() - t0) / 1000) },
       ]);
     } catch (e) {
       setMessages((m) => [...m, { role: "assistant", content: e.message, error: true }]);
@@ -100,12 +101,12 @@ export default function Assistant({ setTab, setNotice, question }) {
           <div className="chat-empty">
             <h2>What would you like to know?</h2>
             <p className="muted">
-              Answers come from your stored findings. The assistant can suggest actions, but it cannot
-              erase or send anything.
+              Answers come from your stored findings. Common questions, like these, are answered at
+              once; others go to the model. The assistant cannot erase or send anything.
             </p>
             <div className="starters">
               {STARTERS.map((s) => (
-                <button key={s} className="secondary" disabled={!canChat || busy} onClick={() => send(s)}>
+                <button key={s} className="secondary" disabled={busy} onClick={() => send(s)}>
                   {s}
                 </button>
               ))}
@@ -145,6 +146,16 @@ export default function Assistant({ setTab, setNotice, question }) {
                 </button>
               </div>
             ))}
+            {m.instant && (
+              <div className="muted small">
+                Instant answer from your stored data, no AI used.{" "}
+                {canChat && (
+                  <button className="link" disabled={busy} onClick={() => send(m.question, true)}>
+                    Ask the model instead
+                  </button>
+                )}
+              </div>
+            )}
             {m.tools?.length > 0 && (
               <div className="muted small">
                 Looked at: {[...new Set(m.tools.filter((t) => t.ok).map((t) => TOOL_LABELS[t.tool] || t.tool))].join(", ") || "nothing"}
@@ -166,13 +177,13 @@ export default function Assistant({ setTab, setNotice, question }) {
         <input
           ref={field}
           aria-label="Your question"
-          placeholder={canChat ? "Ask about your findings, scores or how to remove something" : "Start Ollama to use the assistant"}
+          placeholder={canChat ? "Ask about your findings, scores or how to remove something" : "Common questions work now; start Ollama for the rest"}
           value={input}
           maxLength={4000}
-          disabled={!canChat || busy}
+          disabled={busy}
           onChange={(e) => setInput(e.target.value)}
         />
-        <button disabled={!canChat || busy || !input.trim()}>Send</button>
+        <button disabled={busy || !input.trim()}>Send</button>
       </form>
       </section>
 

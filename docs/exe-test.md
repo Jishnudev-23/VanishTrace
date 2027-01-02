@@ -1,0 +1,45 @@
+# Test the packaged app on a VM
+
+The built `VanishTrace.exe` is unsigned, so Smart App Control blocks it on the development PC.
+Run it once on a Windows 11 VM (or a test PC) that allows unsigned programs. Do not turn Smart
+App Control off on a PC you use: it cannot be turned back on without resetting Windows.
+
+## 1. Copy two files to the VM
+- `dist\VanishTrace-windows.zip`
+- `tools\check_desktop.ps1`
+
+Unzip the first one next to the second, so that `VanishTrace\VanishTrace.exe` exists.
+Take a VM snapshot first if you want to go back.
+
+## 2. Automatic check (about a minute)
+Open PowerShell in that folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File check_desktop.ps1 -Exe .\VanishTrace\VanishTrace.exe
+```
+
+A window opens and closes by itself. The last line should be `All checks passed`. If not, copy
+the whole output. SmartScreen may show "Windows protected your PC" for a file copied from
+another computer. That is expected for an unsigned program.
+
+## 3. Look at it yourself
+Start it with test sign-in, so no email setup is needed:
+
+```powershell
+$env:VT_DEV_MODE = "1"; $env:VT_DATA_DIR = "$env:TEMP\vt-manual"; .\VanishTrace\VanishTrace.exe
+```
+
+1. Sign in with `test@example.com`. The code is in the newest file in
+   `%TEMP%\vt-manual\outbox` (open it with Notepad).
+2. Scan: enter the username `demo` and start. Six findings marked "mock" should appear.
+3. Assistant: click "What should I remove first?". The answer should be instant. It works
+   without Ollama.
+4. Report: create a report and download the PDF.
+5. Devices: click a link. It should open in the normal browser, not in the app.
+6. Start the exe again while it is open: it should say that it is already running.
+7. Close the window. VanishTrace should disappear from Task Manager.
+
+Do not run a real erase in this test. That is `docs/forensic-test.md`.
+
+## Result
+Note the Windows version, the output of step 2, and any step in part 3 that went wrong.

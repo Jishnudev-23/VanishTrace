@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { sourceLabel, typeLabel } from "./labels.js";
 import { VerificationSummary } from "./Report.jsx";
-import { IdentityGraph, RiskBadge, RiskReasons, RiskSummary } from "./Risk.jsx";
+import { IdentityGraph, RiskBadge, RiskReasons, RiskPanel } from "./Risk.jsx";
 import ScheduleBox from "./Schedule.jsx";
 
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString() : "—");
@@ -95,6 +95,7 @@ function FindingRow({ f, onDecide, askAssistant }) {
 export default function Findings({ selected, setSelected, setNotice, askAssistant }) {
   const [scans, setScans] = useState([]);
   const [scan, setScan] = useState(null);
+  const [filter, setFilter] = useState("all");
 
   useEffect(() => {
     api.scans().then(setScans).catch((e) => setNotice({ kind: "error", text: e.message }));
@@ -128,6 +129,15 @@ export default function Findings({ selected, setSelected, setNotice, askAssistan
       clearTimeout(timer);
     };
   }, [selected, setNotice]);
+
+  const match = {
+    all: () => true,
+    high: (f) => f.risk_level === "high",
+    medium: (f) => f.risk_level === "medium",
+    low: (f) => f.risk_level === "low",
+    review: (f) => f.confirmation === "unconfirmed",
+  };
+  const shown = scan ? scan.findings.filter(match[filter]) : [];
 
   const decide = async (id, decision) => {
     try {
@@ -197,7 +207,7 @@ export default function Findings({ selected, setSelected, setNotice, askAssistan
             </p>
           )}
           {!RUNNING.has(scan.status) && <VerificationSummary v={scan.verification} />}
-          {!RUNNING.has(scan.status) && <RiskSummary summary={scan.risk_summary} />}
+          {!RUNNING.has(scan.status) && <RiskPanel scan={scan} />}
 
           <section className="panel">
             <h2>Findings</h2>
@@ -205,6 +215,24 @@ export default function Findings({ selected, setSelected, setNotice, askAssistan
               Username matches only mean the name exists on that site. They stay unconfirmed
               until you mark them as yours or not yours.
             </p>
+            <div className="filters" role="group" aria-label="Filter findings">
+              {[
+                ["all", "All"],
+                ["high", "High"],
+                ["medium", "Medium"],
+                ["low", "Low"],
+                ["review", "To review"],
+              ].map(([k, label]) => (
+                <button
+                  key={k}
+                  className={filter === k ? "filter on" : "filter"}
+                  aria-pressed={filter === k}
+                  onClick={() => setFilter(k)}
+                >
+                  {label} <span>{scan.findings.filter(match[k]).length}</span>
+                </button>
+              ))}
+            </div>
             <table className="cards">
               <thead>
                 <tr>
@@ -224,7 +252,14 @@ export default function Findings({ selected, setSelected, setNotice, askAssistan
                     </td>
                   </tr>
                 )}
-                {scan.findings.map((f) => (
+                {scan.findings.length > 0 && shown.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="muted">
+                      No findings match this filter.
+                    </td>
+                  </tr>
+                )}
+                {shown.map((f) => (
                   <FindingRow key={f.id} f={f} onDecide={decide} askAssistant={askAssistant} />
                 ))}
               </tbody>

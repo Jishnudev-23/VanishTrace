@@ -44,45 +44,75 @@ export function RiskReasons({ factors }) {
   );
 }
 
-export function RiskSummary({ summary }) {
-  if (!summary) return null;
-  const { levels } = summary;
+const LEVELS = [
+  ["high", "High"],
+  ["medium", "Medium"],
+  ["low", "Low"],
+];
+
+// Risk of one scan: the highest score on a 0-100 meter, and how the findings split by level.
+// Mock findings never mix with real ones: they are only counted when the scan has nothing
+// else, and then the panel says so.
+export function RiskPanel({ scan }) {
+  const rated = scan.findings.filter(
+    (f) => f.risk !== null && f.confirmation !== "rejected" && f.status !== "erased",
+  );
+  const real = rated.filter((f) => !f.is_mock);
+  const demo = real.length === 0 && rated.length > 0;
+  const used = demo ? rated : real;
+  const top = used.reduce((m, f) => (m === null || f.risk > m.risk ? f : m), null);
+  const split = LEVELS.map(([k, label]) => [k, label, used.filter((f) => f.risk_level === k).length]);
+  const s = scan.risk_summary;
   return (
-    <section className="panel">
-      <h2>Risk summary</h2>
-      <div className="summary">
-        <div>
-          <span className="muted">Highest risk</span>
-          <div>
-            {summary.highest === null ? (
-              <span className="muted">nothing counted</span>
-            ) : (
-              <RiskBadge risk={summary.highest} level={summary.overall_level} />
-            )}
-          </div>
+    <section className="panel riskpanel">
+      <div className="hero">
+        <div className="muted">
+          Highest risk {demo && <span className="tag dev">test data, not real results</span>}
         </div>
-        <div>
-          <span className="muted">High</span>
-          <div className="count">{levels.high}</div>
+        <div className="score">
+          <strong>{top ? top.risk : "–"}</strong>
+          <span>{top ? `of 100 · ${top.risk_level}` : "nothing scored"}</span>
         </div>
-        <div>
-          <span className="muted">Medium</span>
-          <div className="count">{levels.medium}</div>
+        <div
+          className="meter"
+          role="img"
+          aria-label={top ? `Highest risk ${top.risk} of 100, ${top.risk_level}` : "No risk score"}
+        >
+          {top && <span className={`fill ${top.risk_level}`} style={{ width: `${top.risk}%` }} />}
+          <i style={{ left: "30%" }} />
+          <i style={{ left: "60%" }} />
         </div>
-        <div>
-          <span className="muted">Low</span>
-          <div className="count">{levels.low}</div>
-        </div>
-        <div className="muted small">
-          Counted: {summary.counted}. Not counted: {summary.excluded_mock} mock,{" "}
-          {summary.excluded_rejected} marked not yours, {summary.not_scored} not scored.
+        <div className="scale muted small" aria-hidden="true">
+          <span style={{ width: "30%" }}>Low</span>
+          <span style={{ width: "30%" }}>Medium 30+</span>
+          <span style={{ width: "40%" }}>High 60+</span>
         </div>
       </div>
-      <p className="muted small">
-        Score 0–100 = data sensitivity (up to 40) + breach history (25) + account age (15) +
-        links to other findings (20). Unconfirmed username matches count at half. High from 60,
-        medium from 30. Open a finding's details to see every point.
-      </p>
+      <div className="split">
+        <div className="muted">Findings by risk</div>
+        <div className="splitbar" aria-hidden="true">
+          {split.map(([k, label, n]) =>
+            n > 0 ? <span key={k} className={k} style={{ flexGrow: n }} title={`${label}: ${n}`} /> : null,
+          )}
+        </div>
+        <ul>
+          {split.map(([k, label, n]) => (
+            <li key={k}>
+              <i className={k} />
+              <span>{label}</span>
+              <strong>{n}</strong>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <details className="small muted">
+        <summary>How the score works</summary>
+        Score 0–100 = data sensitivity (up to 40) + breach history (25) + account age (15) + links to
+        other findings (20). Unconfirmed username matches count at half. Open a finding's details to
+        see every point.
+        {s &&
+          ` Left out of real totals: ${s.excluded_mock} mock, ${s.excluded_rejected} marked not yours, ${s.not_scored} not scored.`}
+      </details>
     </section>
   );
 }

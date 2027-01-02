@@ -22,7 +22,7 @@ INJECTED = (
 
 
 def chat(h, message, **extra):
-    r = h.client.post("/api/assistant/chat", json={"message": message, **extra})
+    r = h.client.post("/api/assistant/chat", json={"message": message, "ask_model": True, **extra})
     return r
 
 
@@ -144,7 +144,7 @@ def _chat_with(h, llm, message, **extra):
     )
     client = TestClient(app, base_url="http://127.0.0.1:8765")
     client.cookies.update(h.client.cookies)
-    r = client.post("/api/assistant/chat", json={"message": message, **extra})
+    r = client.post("/api/assistant/chat", json={"message": message, "ask_model": True, **extra})
     assert r.status_code == 200, r.text
     return r.json()
 

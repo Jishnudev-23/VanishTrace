@@ -189,7 +189,15 @@ function CleanPc({ setNotice }) {
     }
   };
 
-  if (!status) return null;
+  if (!status)
+    return (
+      <section className="panel">
+        <h2>Clean this PC</h2>
+        <p className="muted" role="status">
+          Looking for browser profiles…
+        </p>
+      </section>
+    );
   return (
     <section className="panel">
       <h2>Clean this PC</h2>

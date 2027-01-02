@@ -69,6 +69,8 @@ def list_processes() -> set[str]:
                 text=True,
                 timeout=15,
                 check=False,
+                # The desktop app has no console; without this a black window flashes up.
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             ).stdout
             return {line.split('","')[0].strip('"').lower() for line in out.splitlines() if line}
         out = subprocess.run(  # noqa: S603, S607 - fixed command

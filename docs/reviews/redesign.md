@@ -9,6 +9,17 @@
   nine, readable type names. In a narrow window each finding is a card.
 - Report: empty groups are one line instead of four empty boxes.
 
+## Second pass: less plain
+- Dark theme by default with a light switch (saved in the browser's local storage). Every
+  colour is a variable; text contrast is at least 4.5:1 in both themes (calculated).
+- Line icons in the sidebar, status boxes and next steps.
+- Risk panel on Overview and Findings: highest score on a 0-100 meter with the 30 and 60
+  limits marked, and the split by level. Colour always comes with a label.
+- Overview also shows finding states, where traces were found, and recent activity.
+- Findings can be filtered by level or "To review". Sign-in page explains the app.
+- A scan with only mock findings shows its scores under the label "test data, not real results".
+  Mock and real findings are never added together.
+
 ## Assistant
 - The page no longer stays blank while the model is being checked.
 - A chat and a running answer survive a change of page. Signing out clears them.

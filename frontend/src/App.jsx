@@ -6,6 +6,7 @@ import Domains from "./Domains.jsx";
 import EmailSetup from "./EmailSetup.jsx";
 import Erase from "./Erase.jsx";
 import Findings from "./Findings.jsx";
+import Icon from "./Icons.jsx";
 import Overview from "./Overview.jsx";
 import Report from "./Report.jsx";
 
@@ -44,9 +45,9 @@ function Notice({ notice }) {
   );
 }
 
-function Logo() {
+function Logo({ size = 24 }) {
   return (
-    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
       <path d="M12 2 4 5v6c0 5.2 3.4 9.3 8 11 4.6-1.7 8-5.8 8-11V5z" fill="#3b6fb5" />
       <circle cx="8.5" cy="12" r="1.9" fill="#fff" />
       <circle cx="12.7" cy="12" r="1.5" fill="#fff" opacity=".65" />
@@ -365,6 +366,11 @@ export default function App() {
   const [wiped, setWiped] = useState(null);
   const [notice, setNotice] = useState(null);
   // The assistant stays mounted once opened, so a chat (and a slow answer) survives a tab change.
+  const [theme, setTheme] = useState(document.documentElement.dataset.theme || "dark");
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("vt-theme", theme);
+  }, [theme]);
   const [chatOpened, setChatOpened] = useState(false);
   const [question, setQuestion] = useState(null);
 
@@ -444,18 +450,36 @@ export default function App() {
     return (
       <>
         {devbar}
-        <main className="auth">
+        <div className="welcome">
+        <section className="pitch">
           <div className="brand">
-            <Logo /> VanishTrace
+            <Logo size={30} /> VanishTrace
           </div>
+          <h1>See what the internet knows about you. Then remove what you can.</h1>
+          <ul>
+            <li>
+              <Icon name="findings" /> Finds breaches, old accounts and public traces
+            </li>
+            <li>
+              <Icon name="erase" /> Every removal starts with a preview and a dry run
+            </li>
+            <li>
+              <Icon name="check" /> Says "erased" only after a new check
+            </li>
+            <li>
+              <Icon name="lock" /> Runs on this computer, with stored findings encrypted
+            </li>
+          </ul>
+        </section>
+        <main className="auth">
           <Notice notice={notice} />
           {status.email_configured === false ? (
             <EmailSetup firstRun onSaved={() => reload()} />
           ) : (
             <SignIn devMode={status.dev_mode} onSignedIn={() => reload()} />
           )}
-          <p className="muted small">Runs on this computer only (127.0.0.1).</p>
         </main>
+        </div>
       </>
     );
   }
@@ -479,7 +503,7 @@ export default function App() {
                   aria-current={tab === id ? "page" : undefined}
                   onClick={() => go(id)}
                 >
-                  {label}
+                  <Icon name={id} /> {label}
                 </button>
               ))}
             </div>
@@ -490,6 +514,9 @@ export default function App() {
             {me.email}
           </div>
           <div className="small">{dev ? "Dev verified" : "Verified"} · this computer only</div>
+          <button className="theme" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+            <Icon name="theme" size={16} /> {theme === "dark" ? "Light theme" : "Dark theme"}
+          </button>
           <button
             onClick={async () => {
               await api.logout();

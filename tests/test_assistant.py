@@ -54,8 +54,15 @@ def state(h) -> dict:
 
 
 def chat(h, message, history=None, style="simple"):
+    # ask_model: these tests are about the model, not the instant answers.
     r = h.client.post(
-        "/api/assistant/chat", json={"message": message, "history": history or [], "style": style}
+        "/api/assistant/chat",
+        json={
+            "message": message,
+            "history": history or [],
+            "style": style,
+            "ask_model": True,
+        },
     )
     assert r.status_code == 200, r.text
     return r.json()

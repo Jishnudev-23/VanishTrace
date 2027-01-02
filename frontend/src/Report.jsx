@@ -134,25 +134,25 @@ export default function Report({ setNotice }) {
         <>
           <section className="panel">
             <h2>Summary</h2>
-            <div className="summary">
-              <div>
-                <span className="muted">Before</span>
-                <div className="count">{rep.before.total}</div>
-                <span className="muted small">
-                  {rep.before.levels.high} high · {rep.before.levels.medium} medium · {rep.before.levels.low} low
-                </span>
-              </div>
-              {["erased", "pending", "found", "refused", "cannot_remove"].map((k) => (
-                <div key={k}>
-                  <span className="muted">{k.replace("_", " ")}</span>
-                  <div className="count">{rep.after[k]}</div>
+            <div className="stats">
+              {[
+                ["Before", rep.before.total],
+                ["Verified erased", rep.after.erased, "good"],
+                ["Pending", rep.after.pending, "medium"],
+                ["Still found", rep.after.found],
+                ["Refused", rep.after.refused],
+                ["Cannot remove", rep.after.cannot_remove],
+                ["Returned", rep.after.returned, "high"],
+              ].map(([name, n, kind]) => (
+                <div key={name} className={`stat ${n > 0 && kind ? kind : ""}`}>
+                  <span>{name}</span>
+                  <strong>{n}</strong>
                 </div>
               ))}
-              <div>
-                <span className="muted">returned</span>
-                <div className="count">{rep.after.returned}</div>
-              </div>
             </div>
+            <p className="muted small">
+              Before: {rep.before.levels.high} high, {rep.before.levels.medium} medium, {rep.before.levels.low} low.
+            </p>
             <p className="muted small">
               Scan #{rep.case.scan_id} ({rep.case.mode}) on {fmt(rep.case.created_at)}. Re-scans:{" "}
               {rep.case.rescans.map((r) => `#${r.id}`).join(", ") || "none yet"}.{" "}
